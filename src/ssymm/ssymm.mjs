@@ -161,6 +161,15 @@ export async function ssymm(
     [mg, ng] = [ng, mg];
   }
 
+  // Reference BLAS quick return: alpha = 0 with beta = 1 leaves C as it is —
+  // no GPU work at all.
+  if (alpha === 0 && beta === 1) return CIsGpu ? {} : { C };
+
+  // alpha = 0: C := beta*C, and A and B are never read — no symmetrize pass,
+  // no dense copy of A, no uploads; the gemm runs with k = 0 (no multiply;
+  // it already zeroes the product term) on a small placeholder for both.
+  const skipAB = alpha === 0;
+
   const ldDense = aOrder; // Adense is tightly packed, row-major
   const largeWgX = Math.ceil(ng / BN_LARGE);
   const largeWgY = Math.ceil(mg / BM_LARGE);
@@ -192,8 +201,19 @@ export async function ssymm(
         ),
       };
 
-  const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssymm-A", false);
-  const BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "ssymm-B", false);
+  const unread = skipAB
+    ? createStorageBuffer(device, 16, "ssymm-unread")
+    : null;
+  const ABuffer = unread
+    ? null
+    : AIsGpu
+      ? A._buf
+      : uploadBuffer(device, A, "ssymm-A", false);
+  const BBuffer = unread
+    ? null
+    : BIsGpu
+      ? B._buf
+      : uploadBuffer(device, B, "ssymm-B", false);
   // beta = 0 makes C write-only; when it holds nothing but the m x n result,
   // the kernel overwrites all of it, so it isn't uploaded.
   const CBuffer = CIsGpu
@@ -201,48 +221,51 @@ export async function ssymm(
     : beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)
       ? createOutputBuffer(device, C.byteLength, "ssymm-C")
       : uploadBuffer(device, C, "ssymm-C", true);
-  const AdenseBuffer = createStorageBuffer(
-    device,
-    aOrder * ldDense * 4,
-    "ssymm-Adense",
-  );
+  const AdenseBuffer = unread
+    ? null
+    : createStorageBuffer(device, aOrder * ldDense * 4, "ssymm-Adense");
   let symParams = null,
     gemmParams = null;
 
   try {
-    symParams = createParamsBuffer(
-      device,
-      [
-        { value: aOrder, type: "u32" },
-        { value: lda, type: "u32" },
-        { value: ldDense, type: "u32" },
-        { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
-      ],
-      "ssymm-sym-params",
-    );
-    const symBindGroup = createBindGroup(
-      device,
-      symPipeline.getBindGroupLayout(0),
-      [ABuffer, AdenseBuffer, symParams],
-    );
+    if (!skipAB)
+      symParams = createParamsBuffer(
+        device,
+        [
+          { value: aOrder, type: "u32" },
+          { value: lda, type: "u32" },
+          { value: ldDense, type: "u32" },
+          { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
+        ],
+        "ssymm-sym-params",
+      );
+    const symBindGroup =
+      !skipAB &&
+      createBindGroup(device, symPipeline.getBindGroupLayout(0), [
+        ABuffer,
+        AdenseBuffer,
+        symParams,
+      ]);
 
     // X/Y buffers and their own ld, matching swapXY above.
-    const XBuffer = swapXY ? BBuffer : AdenseBuffer;
+    const XBuffer = unread ?? (swapXY ? BBuffer : AdenseBuffer);
     const ldX = swapXY ? ldb : ldDense;
-    const YBuffer = swapXY ? AdenseBuffer : BBuffer;
+    const YBuffer = unread ?? (swapXY ? AdenseBuffer : BBuffer);
     const ldY = swapXY ? ldDense : ldb;
     // Vectorized-load enablement — same rules as sgemm.mjs.
     const xNot = transX === "no-transpose";
     const yNot = transY === "no-transpose";
-    const useVecA = vec4Usable(XBuffer, ldX, xNot ? mg : kg, xNot ? kg : mg);
-    const useVecB = vec4Usable(YBuffer, ldY, yNot ? kg : ng, yNot ? ng : kg);
+    const useVecA =
+      !skipAB && vec4Usable(XBuffer, ldX, xNot ? mg : kg, xNot ? kg : mg);
+    const useVecB =
+      !skipAB && vec4Usable(YBuffer, ldY, yNot ? kg : ng, yNot ? ng : kg);
 
     gemmParams = createParamsBuffer(
       device,
       [
         { value: mg, type: "u32" },
         { value: ng, type: "u32" },
-        { value: kg, type: "u32" },
+        { value: skipAB ? 0 : kg, type: "u32" },
         { value: alpha, type: "f32" },
         { value: beta, type: "f32" },
         { value: ldX, type: "u32" },
@@ -277,16 +300,27 @@ export async function ssymm(
     const symDesc = querySet
       ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
       : undefined;
+    // The timestamps bracket both passes — or the gemm alone at alpha = 0.
     const gemmDesc = querySet
-      ? { timestampWrites: { querySet, endOfPassWriteIndex: 1 } }
+      ? {
+          timestampWrites: {
+            querySet,
+            endOfPassWriteIndex: 1,
+            ...(skipAB && { beginningOfPassWriteIndex: 0 }),
+          },
+        }
       : undefined;
-    encodePass(
-      commandEncoder,
-      symPipeline,
-      symBindGroup,
-      { x: Math.ceil(aOrder / TILE_WG_2D), y: Math.ceil(aOrder / TILE_WG_2D) },
-      symDesc,
-    );
+    if (!skipAB)
+      encodePass(
+        commandEncoder,
+        symPipeline,
+        symBindGroup,
+        {
+          x: Math.ceil(aOrder / TILE_WG_2D),
+          y: Math.ceil(aOrder / TILE_WG_2D),
+        },
+        symDesc,
+      );
     encodePass(
       commandEncoder,
       gemmPipeline,
@@ -313,10 +347,13 @@ export async function ssymm(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu) destroyBuffers(ABuffer);
-    if (!BIsGpu) destroyBuffers(BBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu) destroyBuffers(ABuffer);
+      if (!BIsGpu) destroyBuffers(BBuffer);
+      destroyBuffers(AdenseBuffer);
+    }
     if (!CIsGpu) destroyBuffers(CBuffer);
-    destroyBuffers(AdenseBuffer);
     if (symParams) destroyBuffers(symParams);
     if (gemmParams) destroyBuffers(gemmParams);
   }

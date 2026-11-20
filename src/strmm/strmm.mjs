@@ -142,6 +142,13 @@ export async function strmm(
     [mg, ng] = [ng, mg];
   }
 
+  // alpha = 0: B := 0 without reading A — no upload of A, no triangularize
+  // pass, no dense copy; the gemm runs with k = 0 (no multiply; the kernel
+  // already zeroes the product term) on a small placeholder, writing zeros
+  // over the m x n result. B is still seeded into the output, which keeps
+  // its stride padding.
+  const skipA = alpha === 0;
+
   const ldDense = aOrder; // Adense is tightly packed, row-major
   const largeWgX = Math.ceil(ng / BN_LARGE);
   const largeWgY = Math.ceil(mg / BM_LARGE);
@@ -177,7 +184,8 @@ export async function strmm(
   // through the sequence still reaches finally with every handle visible
   // (strsv.mjs is the reference for this pattern).
   let ABuffer = null,
-    BBuffer = null;
+    BBuffer = null,
+    unread = null;
   let AdenseBuffer = null,
     outBuffer = null;
   let triParams = null,
@@ -185,14 +193,16 @@ export async function strmm(
   let outBufferAdopted = false; // true once B._buf is repointed at outBuffer
 
   try {
-    ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "strmm-A", false);
+    if (skipA) unread = createStorageBuffer(device, 16, "strmm-unread");
+    else ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "strmm-A", false);
     // readback=true (COPY_SRC): BBuffer is also the source that seeds outBuffer.
     BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "strmm-B", true);
-    AdenseBuffer = createStorageBuffer(
-      device,
-      aOrder * ldDense * 4,
-      "strmm-Adense",
-    );
+    if (!skipA)
+      AdenseBuffer = createStorageBuffer(
+        device,
+        aOrder * ldDense * 4,
+        "strmm-Adense",
+      );
     // COPY_DST: seeded from B's own content before gemm runs, so stride-padding
     // gaps (never written by gemm's tight m x n loop) keep B's original bytes
     // instead of reading back as zero. COPY_SRC: read back / adopted by B after.
@@ -203,34 +213,39 @@ export async function strmm(
       GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
     );
 
-    triParams = createParamsBuffer(
-      device,
-      [
-        { value: aOrder, type: "u32" },
-        { value: lda, type: "u32" },
-        { value: ldDense, type: "u32" },
-        { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
-        { value: transEffA === "transpose" ? 1 : 0, type: "u32" },
-        { value: isUnit ? 1 : 0, type: "u32" },
-      ],
-      "strmm-tri-params",
-    );
-    const triBindGroup = createBindGroup(
-      device,
-      triPipeline.getBindGroupLayout(0),
-      [ABuffer, AdenseBuffer, triParams],
-    );
+    if (!skipA)
+      triParams = createParamsBuffer(
+        device,
+        [
+          { value: aOrder, type: "u32" },
+          { value: lda, type: "u32" },
+          { value: ldDense, type: "u32" },
+          { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
+          { value: transEffA === "transpose" ? 1 : 0, type: "u32" },
+          { value: isUnit ? 1 : 0, type: "u32" },
+        ],
+        "strmm-tri-params",
+      );
+    const triBindGroup =
+      !skipA &&
+      createBindGroup(device, triPipeline.getBindGroupLayout(0), [
+        ABuffer,
+        AdenseBuffer,
+        triParams,
+      ]);
 
     // X/Y buffers and their own ld, matching swapXY above.
-    const XBuffer = swapXY ? BBuffer : AdenseBuffer;
+    const XBuffer = unread ?? (swapXY ? BBuffer : AdenseBuffer);
     const ldX = swapXY ? ldb : ldDense;
-    const YBuffer = swapXY ? AdenseBuffer : BBuffer;
+    const YBuffer = unread ?? (swapXY ? AdenseBuffer : BBuffer);
     const ldY = swapXY ? ldDense : ldb;
     // Vectorized-load enablement — same rules as sgemm.mjs.
     const xNot = transX === "no-transpose";
     const yNot = transY === "no-transpose";
-    const useVecA = vec4Usable(XBuffer, ldX, xNot ? mg : kg, xNot ? kg : mg);
-    const useVecB = vec4Usable(YBuffer, ldY, yNot ? kg : ng, yNot ? ng : kg);
+    const useVecA =
+      !skipA && vec4Usable(XBuffer, ldX, xNot ? mg : kg, xNot ? kg : mg);
+    const useVecB =
+      !skipA && vec4Usable(YBuffer, ldY, yNot ? kg : ng, yNot ? ng : kg);
     // Adense holds op(A), zero outside its triangle; read transposed by the
     // gemm it flips. Tell the kernel which k band each tile actually needs.
     const opLower = (transEffA === "no-transpose") === (uploEffA === "lower");
@@ -243,7 +258,7 @@ export async function strmm(
       [
         { value: mg, type: "u32" },
         { value: ng, type: "u32" },
-        { value: kg, type: "u32" },
+        { value: skipA ? 0 : kg, type: "u32" },
         { value: alpha, type: "f32" },
         { value: 0.0, type: "f32" }, // beta — strmm has no C accumulation term
         { value: ldX, type: "u32" },
@@ -257,7 +272,7 @@ export async function strmm(
         { value: 0, type: "u32" }, // offA/offB/offC: whole buffers
         { value: 0, type: "u32" },
         { value: 0, type: "u32" },
-        { value: kTri, type: "u32" }, // k band of the triangular operand
+        { value: skipA ? 0 : kTri, type: "u32" }, // k band of the triangular operand
       ],
       "strmm-gemm-params",
     );
@@ -289,16 +304,27 @@ export async function strmm(
     const triDesc = querySet
       ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
       : undefined;
+    // The timestamps bracket both passes — or the gemm alone at alpha = 0.
     const gemmDesc = querySet
-      ? { timestampWrites: { querySet, endOfPassWriteIndex: 1 } }
+      ? {
+          timestampWrites: {
+            querySet,
+            endOfPassWriteIndex: 1,
+            ...(skipA && { beginningOfPassWriteIndex: 0 }),
+          },
+        }
       : undefined;
-    encodePass(
-      commandEncoder,
-      triPipeline,
-      triBindGroup,
-      { x: Math.ceil(aOrder / TILE_WG_2D), y: Math.ceil(aOrder / TILE_WG_2D) },
-      triDesc,
-    );
+    if (!skipA)
+      encodePass(
+        commandEncoder,
+        triPipeline,
+        triBindGroup,
+        {
+          x: Math.ceil(aOrder / TILE_WG_2D),
+          y: Math.ceil(aOrder / TILE_WG_2D),
+        },
+        triDesc,
+      );
     encodePass(
       commandEncoder,
       gemmPipeline,
@@ -331,6 +357,7 @@ export async function strmm(
     if (gpuTimeMs !== undefined) return { B: result, gpuTimeMs };
     return { B: result };
   } finally {
+    if (unread) destroyBuffers(unread);
     if (!AIsGpu && ABuffer) destroyBuffers(ABuffer);
     if (!BIsGpu && BBuffer) destroyBuffers(BBuffer);
     if (AdenseBuffer) destroyBuffers(AdenseBuffer);

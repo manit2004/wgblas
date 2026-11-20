@@ -438,3 +438,36 @@ test("ssymm beta = 0 leaves C's padding and trailing elements alone", async (t) 
       }
     });
 });
+
+// Reference BLAS quick return: alpha = 0 with beta = 1 leaves C as it is, so
+// ssymm returns it without touching the GPU — the same array, every element
+// as it was (NaN included), and its other operands never read.
+test("ssymm alpha = 0 with beta = 1 returns C untouched", async (t) => {
+  const n = 5;
+  for (const [alpha, k] of [[0, n]])
+    await t.test(`alpha=${alpha} k=${k}`, async () => {
+      const A = new Float32Array(n * n).fill(NaN);
+      const B = new Float32Array(n * n).fill(NaN);
+      const C = randomFloat32Array(n * n, -1, 1, 7);
+      C[3] = NaN;
+      const before = Float32Array.from(C);
+      const got = await ssymm(
+        device,
+        "left",
+        "lower",
+        n,
+        n,
+        alpha,
+        A,
+        n,
+        B,
+        n,
+        1,
+        C,
+        n,
+      );
+      assert.equal(got.C, C);
+      for (let i = 0; i < C.length; i++)
+        assert.ok(Object.is(got.C[i], before[i]), `C[${i}] changed`);
+    });
+});

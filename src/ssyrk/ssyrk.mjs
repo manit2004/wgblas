@@ -125,6 +125,17 @@ export async function ssyrk(
     uploEff = uploEff === "lower" ? "upper" : "lower";
   }
 
+  // Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C
+  // as it is — no GPU work at all.
+  if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
+
+  // alpha = 0: C := beta*C on the triangle, and A is never read — the kernel
+  // runs with k = 0 (no multiply; it already zeroes the product term), and
+  // neither A (a host array) nor its copy for B is made: a small placeholder
+  // stands in.
+  const skipA = alpha === 0;
+  const kRun = skipA ? 0 : k;
+
   // Runs on sgemm's kernels with their triangle mask, like sgemmtr: tiles
   // outside the triangle are skipped and A/B get vec4 loads. m=n=n here (square C).
   const largeWgX = Math.ceil(n / BN_LARGE);
@@ -138,29 +149,36 @@ export async function ssyrk(
     useLargeTile ? "sgemm_large" : "sgemm_small",
   );
 
-  const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssyrk-A", false);
+  const unread = skipA ? createStorageBuffer(device, 16, "ssyrk-unread") : null;
+  const ABuffer = AIsGpu
+    ? A._buf
+    : (unread ?? uploadBuffer(device, A, "ssyrk-A", false));
   const CBuffer = CIsGpu ? C._buf : uploadBuffer(device, C, "ssyrk-C", true);
   // B := A, but as a genuinely separate buffer — re-uploaded for Float32Array,
   // GPU-copied (see below) for GpuMatrix, since the caller owns ABuffer.
-  const BBuffer = AIsGpu
-    ? createStorageBuffer(
-        device,
-        ABuffer.size,
-        "ssyrk-B",
-        GPUBufferUsage.COPY_DST,
-      )
-    : uploadBuffer(device, A, "ssyrk-B", false);
+  const BBuffer =
+    unread ??
+    (AIsGpu
+      ? createStorageBuffer(
+          device,
+          ABuffer.size,
+          "ssyrk-B",
+          GPUBufferUsage.COPY_DST,
+        )
+      : uploadBuffer(device, A, "ssyrk-B", false));
   // Vectorized-load enablement — same rules as sgemm.mjs, gemm frame m=n=n.
   const aNot = transA === "no-transpose";
   const bNot = transB === "no-transpose";
-  const useVecA = vec4Usable(ABuffer, lda, aNot ? n : k, aNot ? k : n);
-  const useVecB = vec4Usable(BBuffer, lda, bNot ? k : n, bNot ? n : k);
+  const useVecA =
+    !skipA && vec4Usable(ABuffer, lda, aNot ? n : k, aNot ? k : n);
+  const useVecB =
+    !skipA && vec4Usable(BBuffer, lda, bNot ? k : n, bNot ? n : k);
   const paramsBuffer = createParamsBuffer(
     device,
     [
       { value: n, type: "u32" }, // gemmtr's m
       { value: n, type: "u32" }, // gemmtr's n
-      { value: k, type: "u32" },
+      { value: kRun, type: "u32" },
       { value: alpha, type: "f32" },
       { value: beta, type: "f32" },
       { value: lda, type: "u32" }, // gemmtr's lda
@@ -212,7 +230,7 @@ export async function ssyrk(
     // on the same command encoder, strictly before the compute pass reads B.
     const { commandEncoder, querySet, passDescriptor } =
       beginTimedEncoder(device);
-    if (AIsGpu)
+    if (AIsGpu && !unread)
       commandEncoder.copyBufferToBuffer(ABuffer, 0, BBuffer, 0, ABuffer.size);
     encodePass(commandEncoder, pipeline, bindGroup, wgCount, passDescriptor);
     const ts = resolveTimestamp(device, commandEncoder, querySet);
@@ -233,8 +251,8 @@ export async function ssyrk(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu) destroyBuffers(ABuffer);
-    destroyBuffers(BBuffer); // always our own buffer, never the caller's
+    if (!AIsGpu && !unread) destroyBuffers(ABuffer);
+    destroyBuffers(BBuffer); // always our own (the placeholder, at alpha = 0)
     if (!CIsGpu) destroyBuffers(CBuffer);
     destroyBuffers(paramsBuffer);
   }

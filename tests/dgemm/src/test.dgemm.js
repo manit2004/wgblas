@@ -634,3 +634,40 @@ test("dgemm beta = 0 leaves C's padding and trailing elements alone", async (t) 
       }
     });
 });
+
+// Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C as
+// it is, so dgemm returns it without touching the GPU — the same array,
+// every element as it was (NaN included), and A and B never read.
+test("dgemm alpha = 0 or k = 0 with beta = 1 returns C untouched", async (t) => {
+  const n = 5;
+  for (const [alpha, k] of [
+    [0, n],
+    [1.5, 0],
+  ])
+    await t.test(`alpha=${alpha} k=${k}`, async () => {
+      const A = new Float64Array(n * n).fill(NaN);
+      const B = new Float64Array(n * n).fill(NaN);
+      const C = randomFloat64Array(n * n, -1, 1, 7);
+      C[3] = NaN;
+      const before = Float64Array.from(C);
+      const got = await dgemm(
+        device,
+        "no-transpose",
+        "no-transpose",
+        n,
+        n,
+        k,
+        alpha,
+        A,
+        Math.max(k, 1),
+        B,
+        n,
+        1,
+        C,
+        n,
+      );
+      assert.equal(got.C, C);
+      for (let i = 0; i < C.length; i++)
+        assert.ok(Object.is(got.C[i], before[i]), `C[${i}] changed`);
+    });
+});

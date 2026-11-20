@@ -1,5 +1,6 @@
 import {
   uploadBuffer,
+  createStorageBuffer,
   createOutputBuffer,
   holdsOnlyMatrix,
   createParamsBuffer,
@@ -163,6 +164,16 @@ export async function sgemm(
     [m, n] = [n, m];
   }
 
+  // Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C
+  // as it is — no GPU work at all.
+  if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
+
+  // alpha = 0: C := beta*C, and A and B are never read — the kernel runs
+  // with k = 0 (no multiply; it already zeroes the product term), and host
+  // arrays aren't uploaded: one small placeholder stands in for both.
+  const skipAB = alpha === 0;
+  const kRun = skipAB ? 0 : k;
+
   // Shape-based auto-select — see sgemm_small.wgsl/sgemm_large.wgsl.
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(m / BM_LARGE);
@@ -175,8 +186,14 @@ export async function sgemm(
     useLargeTile ? "sgemm_large" : "sgemm_small",
   );
 
-  const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "sgemm-A", false);
-  const BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "sgemm-B", false);
+  const unread =
+    skipAB && !AIsGpu ? createStorageBuffer(device, 16, "sgemm-unread") : null;
+  const ABuffer = AIsGpu
+    ? A._buf
+    : (unread ?? uploadBuffer(device, A, "sgemm-A", false));
+  const BBuffer = BIsGpu
+    ? B._buf
+    : (unread ?? uploadBuffer(device, B, "sgemm-B", false));
   // beta = 0 makes C write-only; when it holds nothing but the m x n result,
   // the kernel overwrites all of it, so it isn't uploaded.
   const CBuffer = CIsGpu
@@ -188,14 +205,16 @@ export async function sgemm(
   // op(A) is m×k (no-trans) or k×m (trans); op(B) is k×n or n×k.
   const aNot = transA === "no-transpose";
   const bNot = transB === "no-transpose";
-  const useVecA = vec4Usable(ABuffer, lda, aNot ? m : k, aNot ? k : m);
-  const useVecB = vec4Usable(BBuffer, ldb, bNot ? k : n, bNot ? n : k);
+  const useVecA =
+    !skipAB && vec4Usable(ABuffer, lda, aNot ? m : k, aNot ? k : m);
+  const useVecB =
+    !skipAB && vec4Usable(BBuffer, ldb, bNot ? k : n, bNot ? n : k);
   const paramsBuffer = createParamsBuffer(
     device,
     [
       { value: m, type: "u32" },
       { value: n, type: "u32" },
-      { value: k, type: "u32" },
+      { value: kRun, type: "u32" },
       { value: alpha, type: "f32" },
       { value: beta, type: "f32" },
       { value: lda, type: "u32" },
@@ -266,8 +285,11 @@ export async function sgemm(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu) destroyBuffers(ABuffer);
-    if (!BIsGpu) destroyBuffers(BBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu) destroyBuffers(ABuffer);
+      if (!BIsGpu) destroyBuffers(BBuffer);
+    }
     if (!CIsGpu) destroyBuffers(CBuffer);
     destroyBuffers(paramsBuffer);
   }

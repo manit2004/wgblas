@@ -144,6 +144,12 @@ export async function dsymm(
   // no GPU round trip, which would also round full-precision doubles.
   if (alpha === 0 && beta === 1) return CIsGpu ? {} : { C };
 
+  // alpha = 0: C := beta*C, and A and B are never read — no splits, no
+  // symmetrize passes, no dense copy of A; the gemm runs with k = 0 (no
+  // multiply; it already zeroes the product term) on one placeholder for
+  // all four operand halves.
+  const skipAB = alpha === 0;
+
   // A = A^T, so column-major storage is still A, but the populated
   // triangle swaps — uplo flips (same reasoning dsyr/dsyrk use).
   const uploEffA =
@@ -195,6 +201,7 @@ export async function dsymm(
   let BLoBuffer = null;
   let CHiBuffer = null;
   let CLoBuffer = null;
+  let unread = null;
   let AdenseHiBuffer = null;
   let AdenseLoBuffer = null;
   let symParams = null;
@@ -203,21 +210,25 @@ export async function dsymm(
   let readLoBuffer = null;
 
   try {
-    if (AIsGpu) {
-      AHiBuffer = A._buf;
-      ALoBuffer = A._loBuf;
+    if (skipAB) {
+      unread = createStorageBuffer(device, 16, "dsymm-unread");
     } else {
-      const ASplit = splitDoubleDouble(A);
-      AHiBuffer = uploadBuffer(device, ASplit.hi, "dsymm-AHi", false);
-      ALoBuffer = uploadBuffer(device, ASplit.lo, "dsymm-ALo", false);
-    }
-    if (BIsGpu) {
-      BHiBuffer = B._buf;
-      BLoBuffer = B._loBuf;
-    } else {
-      const BSplit = splitDoubleDouble(B);
-      BHiBuffer = uploadBuffer(device, BSplit.hi, "dsymm-BHi", false);
-      BLoBuffer = uploadBuffer(device, BSplit.lo, "dsymm-BLo", false);
+      if (AIsGpu) {
+        AHiBuffer = A._buf;
+        ALoBuffer = A._loBuf;
+      } else {
+        const ASplit = splitDoubleDouble(A);
+        AHiBuffer = uploadBuffer(device, ASplit.hi, "dsymm-AHi", false);
+        ALoBuffer = uploadBuffer(device, ASplit.lo, "dsymm-ALo", false);
+      }
+      if (BIsGpu) {
+        BHiBuffer = B._buf;
+        BLoBuffer = B._loBuf;
+      } else {
+        const BSplit = splitDoubleDouble(B);
+        BHiBuffer = uploadBuffer(device, BSplit.hi, "dsymm-BHi", false);
+        BLoBuffer = uploadBuffer(device, BSplit.lo, "dsymm-BLo", false);
+      }
     }
     if (CIsGpu) {
       CHiBuffer = C._buf;
@@ -227,50 +238,55 @@ export async function dsymm(
       CHiBuffer = uploadBuffer(device, CSplit.hi, "dsymm-CHi", true);
       CLoBuffer = uploadBuffer(device, CSplit.lo, "dsymm-CLo", true);
     }
-    AdenseHiBuffer = createStorageBuffer(
-      device,
-      aOrder * ldDense * 4,
-      "dsymm-AdenseHi",
-    );
-    AdenseLoBuffer = createStorageBuffer(
-      device,
-      aOrder * ldDense * 4,
-      "dsymm-AdenseLo",
-    );
-
-    symParams = createParamsBuffer(
-      device,
-      [
-        { value: aOrder, type: "u32" },
-        { value: lda, type: "u32" },
-        { value: ldDense, type: "u32" },
-        { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
-      ],
-      "dsymm-sym-params",
-    );
-    const symLayout = symPipeline.getBindGroupLayout(0);
-    const symHiBindGroup = createBindGroup(device, symLayout, [
-      AHiBuffer,
-      AdenseHiBuffer,
-      symParams,
-    ]);
-    const symLoBindGroup = createBindGroup(device, symLayout, [
-      ALoBuffer,
-      AdenseLoBuffer,
-      symParams,
-    ]);
+    let symHiBindGroup = null;
+    let symLoBindGroup = null;
+    if (!skipAB) {
+      AdenseHiBuffer = createStorageBuffer(
+        device,
+        aOrder * ldDense * 4,
+        "dsymm-AdenseHi",
+      );
+      AdenseLoBuffer = createStorageBuffer(
+        device,
+        aOrder * ldDense * 4,
+        "dsymm-AdenseLo",
+      );
+      symParams = createParamsBuffer(
+        device,
+        [
+          { value: aOrder, type: "u32" },
+          { value: lda, type: "u32" },
+          { value: ldDense, type: "u32" },
+          { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
+        ],
+        "dsymm-sym-params",
+      );
+      const symLayout = symPipeline.getBindGroupLayout(0);
+      symHiBindGroup = createBindGroup(device, symLayout, [
+        AHiBuffer,
+        AdenseHiBuffer,
+        symParams,
+      ]);
+      symLoBindGroup = createBindGroup(device, symLayout, [
+        ALoBuffer,
+        AdenseLoBuffer,
+        symParams,
+      ]);
+    }
 
     // X/Y operands ({ hi, lo, ld }), matching swapXY above.
     const dense = { hi: AdenseHiBuffer, lo: AdenseLoBuffer, ld: ldDense };
     const opB = { hi: BHiBuffer, lo: BLoBuffer, ld: ldb };
-    const X = swapXY ? opB : dense;
-    const Y = swapXY ? dense : opB;
+    const placeholder = { hi: unread, lo: unread, ld: 4 };
+    const X = skipAB ? placeholder : swapXY ? opB : dense;
+    const Y = skipAB ? placeholder : swapXY ? dense : opB;
     // Vectorized-load enablement — same rules as dgemm.mjs, checked against
     // the Hi buffers (the only ones with vec4 views).
     const xNot = transX === "no-transpose";
     const yNot = transY === "no-transpose";
-    const useVecX = xNot && vec4Usable(X.hi, X.ld, mg, kg); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
-    const useVecY = vec4Usable(Y.hi, Y.ld, yNot ? kg : ng, yNot ? ng : kg);
+    const useVecX = !skipAB && xNot && vec4Usable(X.hi, X.ld, mg, kg); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
+    const useVecY =
+      !skipAB && vec4Usable(Y.hi, Y.ld, yNot ? kg : ng, yNot ? ng : kg);
 
     const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
       new Float64Array([alpha]),
@@ -283,7 +299,7 @@ export async function dsymm(
       [
         { value: mg, type: "u32" },
         { value: ng, type: "u32" },
-        { value: kg, type: "u32" },
+        { value: skipAB ? 0 : kg, type: "u32" },
         { value: alphaHi[0], type: "f32" },
         { value: alphaLo[0], type: "f32" },
         { value: betaHi[0], type: "f32" },
@@ -321,17 +337,27 @@ export async function dsymm(
     const symDesc = querySet
       ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
       : undefined;
+    // At alpha = 0 the gemm is the only pass, and the timestamps bracket it
+    // alone.
     const gemmDesc = querySet
-      ? { timestampWrites: { querySet, endOfPassWriteIndex: 1 } }
+      ? {
+          timestampWrites: {
+            querySet,
+            endOfPassWriteIndex: 1,
+            ...(skipAB && { beginningOfPassWriteIndex: 0 }),
+          },
+        }
       : undefined;
-    encodePass(
-      commandEncoder,
-      symPipeline,
-      symHiBindGroup,
-      symWgCount,
-      symDesc,
-    );
-    encodePass(commandEncoder, symPipeline, symLoBindGroup, symWgCount);
+    if (!skipAB) {
+      encodePass(
+        commandEncoder,
+        symPipeline,
+        symHiBindGroup,
+        symWgCount,
+        symDesc,
+      );
+      encodePass(commandEncoder, symPipeline, symLoBindGroup, symWgCount);
+    }
     encodePass(
       commandEncoder,
       gemmPipeline,
@@ -365,6 +391,7 @@ export async function dsymm(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
+    if (unread) destroyBuffers(unread);
     if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
     if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
     if (!BIsGpu && BHiBuffer) destroyBuffers(BHiBuffer);

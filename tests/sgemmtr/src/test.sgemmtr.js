@@ -480,3 +480,41 @@ test("sgemmtr alpha = 0 reads neither A nor B (regression)", async (t) => {
           assertIeeeMatch(got.C, stdlibReference(a).C, "C", 1e-4);
         });
 });
+
+// Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C as it is, so
+// sgemmtr returns it without touching the GPU — the same array, every element
+// as it was (NaN included), and its other operands never read.
+test("sgemmtr alpha = 0 or k = 0 with beta = 1 returns C untouched", async (t) => {
+  const n = 5;
+  for (const [alpha, k] of [
+    [0, n],
+    [1.5, 0],
+  ])
+    await t.test(`alpha=${alpha} k=${k}`, async () => {
+      const A = new Float32Array(n * n).fill(NaN);
+      const B = new Float32Array(n * n).fill(NaN);
+      const C = randomFloat32Array(n * n, -1, 1, 7);
+      C[3] = NaN;
+      const before = Float32Array.from(C);
+      const got = await sgemmtr(
+        device,
+        "lower",
+        "no-transpose",
+        "no-transpose",
+        n,
+        n,
+        k,
+        alpha,
+        A,
+        Math.max(k, 1),
+        B,
+        n,
+        1,
+        C,
+        n,
+      );
+      assert.equal(got.C, C);
+      for (let i = 0; i < C.length; i++)
+        assert.ok(Object.is(got.C[i], before[i]), `C[${i}] changed`);
+    });
+});
