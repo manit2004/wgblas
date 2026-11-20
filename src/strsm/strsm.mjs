@@ -17,14 +17,9 @@ import {
   requireWorkgroupCount,
   requireWorkgroups,
 } from "../util/workgroup.mjs";
+import { largeTileGridFits, largeTileWins } from "../util/tiles.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
-import {
-  BM_SMALL,
-  BN_SMALL,
-  BM_LARGE,
-  BN_LARGE,
-  LARGE_TILE_WORKGROUP_THRESHOLD,
-} from "../util/constants.mjs";
+import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { BLOCK_SIZE, STRSM_SMALL_RHS_PER_WG } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
@@ -94,7 +89,9 @@ function encodeGemm(
   );
   const largeWgX = Math.ceil(ng / BN_LARGE);
   const largeWgY = Math.ceil(mg / BM_LARGE);
-  const useLarge = largeWgX * largeWgY >= LARGE_TILE_WORKGROUP_THRESHOLD;
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs (strsm measures before encoding: largeWins).
+  const useLarge = pipelines.largeWins && largeTileGridFits(mg, ng);
   const pipeline = useLarge ? pipelines.large : pipelines.small;
   const gemmParams = params(
     [
@@ -293,6 +290,7 @@ export async function strsm(
   const gemmPipelines = {
     small: await getPipeline(device, "sgemm_small"),
     large: await getPipeline(device, "sgemm_large"),
+    largeWins: await largeTileWins(device),
   };
 
   // Null-init here and allocate inside the try below, so a throw partway

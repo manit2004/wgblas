@@ -1,5 +1,7 @@
 import {
   uploadBuffer,
+  createOutputBuffer,
+  holdsOnlyMatrix,
   createParamsBuffer,
   stageReadback,
   destroyBuffers,
@@ -215,6 +217,12 @@ export async function dgemm(
     if (CIsGpu) {
       CHiBuffer = C._buf;
       CLoBuffer = C._loBuf;
+    } else if (beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)) {
+      // beta = 0 makes C write-only; when it holds nothing but the m x n
+      // result, the kernel overwrites all of it, so neither half is split
+      // or uploaded.
+      CHiBuffer = createOutputBuffer(device, C.length * 4, "dgemm-CHi");
+      CLoBuffer = createOutputBuffer(device, C.length * 4, "dgemm-CLo");
     } else {
       const CSplit = splitDoubleDouble(C);
       CHiBuffer = uploadBuffer(device, CSplit.hi, "dgemm-CHi", true);

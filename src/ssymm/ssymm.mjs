@@ -1,5 +1,7 @@
 import {
   uploadBuffer,
+  createOutputBuffer,
+  holdsOnlyMatrix,
   createParamsBuffer,
   createStorageBuffer,
   stageReadback,
@@ -14,13 +16,8 @@ import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
-import {
-  BM_SMALL,
-  BN_SMALL,
-  BM_LARGE,
-  BN_LARGE,
-  LARGE_TILE_WORKGROUP_THRESHOLD,
-} from "../util/constants.mjs";
+import { prefersLargeTile } from "../util/tiles.mjs";
+import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { TILE_WG_2D } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
@@ -167,7 +164,9 @@ export async function ssymm(
   const ldDense = aOrder; // Adense is tightly packed, row-major
   const largeWgX = Math.ceil(ng / BN_LARGE);
   const largeWgY = Math.ceil(mg / BM_LARGE);
-  const useLargeTile = largeWgX * largeWgY >= LARGE_TILE_WORKGROUP_THRESHOLD;
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
+  const useLargeTile = await prefersLargeTile(device, mg, ng);
   const gemmPipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",
@@ -195,7 +194,13 @@ export async function ssymm(
 
   const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssymm-A", false);
   const BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "ssymm-B", false);
-  const CBuffer = CIsGpu ? C._buf : uploadBuffer(device, C, "ssymm-C", true);
+  // beta = 0 makes C write-only; when it holds nothing but the m x n result,
+  // the kernel overwrites all of it, so it isn't uploaded.
+  const CBuffer = CIsGpu
+    ? C._buf
+    : beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)
+      ? createOutputBuffer(device, C.byteLength, "ssymm-C")
+      : uploadBuffer(device, C, "ssymm-C", true);
   const AdenseBuffer = createStorageBuffer(
     device,
     aOrder * ldDense * 4,

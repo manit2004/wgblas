@@ -13,13 +13,8 @@ import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
-import {
-  BM_SMALL,
-  BN_SMALL,
-  BM_LARGE,
-  BN_LARGE,
-  LARGE_TILE_WORKGROUP_THRESHOLD,
-} from "../util/constants.mjs";
+import { prefersLargeTile } from "../util/tiles.mjs";
+import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // ssyr2k: C := uplo(alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C). No
@@ -176,7 +171,9 @@ export async function ssyr2k(
   // outside the triangle are skipped and operands get vec4 loads. m=n=n here (square C).
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(n / BM_LARGE);
-  const useLargeTile = largeWgX * largeWgY >= LARGE_TILE_WORKGROUP_THRESHOLD;
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
+  const useLargeTile = await prefersLargeTile(device, n, n);
   const pipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",

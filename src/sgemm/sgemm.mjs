@@ -1,5 +1,7 @@
 import {
   uploadBuffer,
+  createOutputBuffer,
+  holdsOnlyMatrix,
   createParamsBuffer,
   stageReadback,
   destroyBuffers,
@@ -13,13 +15,8 @@ import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
-import {
-  BM_SMALL,
-  BN_SMALL,
-  BM_LARGE,
-  BN_LARGE,
-  LARGE_TILE_WORKGROUP_THRESHOLD,
-} from "../util/constants.mjs";
+import { prefersLargeTile } from "../util/tiles.mjs";
+import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 export async function sgemm(
@@ -169,7 +166,9 @@ export async function sgemm(
   // Shape-based auto-select — see sgemm_small.wgsl/sgemm_large.wgsl.
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(m / BM_LARGE);
-  const useLargeTile = largeWgX * largeWgY >= LARGE_TILE_WORKGROUP_THRESHOLD;
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
+  const useLargeTile = await prefersLargeTile(device, m, n);
 
   const pipeline = await getPipeline(
     device,
@@ -178,7 +177,13 @@ export async function sgemm(
 
   const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "sgemm-A", false);
   const BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "sgemm-B", false);
-  const CBuffer = CIsGpu ? C._buf : uploadBuffer(device, C, "sgemm-C", true);
+  // beta = 0 makes C write-only; when it holds nothing but the m x n result,
+  // the kernel overwrites all of it, so it isn't uploaded.
+  const CBuffer = CIsGpu
+    ? C._buf
+    : beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)
+      ? createOutputBuffer(device, C.byteLength, "sgemm-C")
+      : uploadBuffer(device, C, "sgemm-C", true);
   // Vectorized-load enablement — kernel-side view after the column-major swap.
   // op(A) is m×k (no-trans) or k×m (trans); op(B) is k×n or n×k.
   const aNot = transA === "no-transpose";

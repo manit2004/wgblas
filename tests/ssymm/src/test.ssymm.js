@@ -383,3 +383,58 @@ test("ssymm alpha = 0 reads neither A nor B (regression)", async (t) => {
           assertIeeeMatch(got.C, stdlibReference(a).C, "C", 1e-4);
         });
 });
+
+// beta = 0 makes C write-only, so ssymm skips uploading it when it holds
+// nothing but the m x n result (createOutputBuffer). With stride padding or
+// elements past the matrix it still has to upload, or those would come back
+// as 0: they must return exactly as they were. A tight C full of NaN takes
+// the no-upload path, and NaN must not reach the result.
+test("ssymm beta = 0 leaves C's padding and trailing elements alone", async (t) => {
+  const m = 3;
+  const n = 4;
+  // A is symmetric m x m, stored in full so either triangle reads the same;
+  // B is m x n; small integers so the products are exact.
+  const K = m;
+  const A = new Float32Array([2, 1, 0, 1, 3, -1, 0, -1, 4]);
+  const B = new Float32Array([1, 0, 2, -1, 0, 1, 3, 2, 1, 1, 0, 2]);
+  const Aat = (i, p) => A[i * K + p];
+  const Bat = (p, j) => B[p * n + j];
+  const expected = (i, j) => {
+    let s = 0;
+    for (let p = 0; p < K; p++) s += Aat(i, p) * Bat(p, j);
+    return s;
+  };
+  for (const [label, ldc, extra, fill] of [
+    ["ldc padding", n + 2, 0, 7],
+    ["elements past the matrix", n, 3, 7],
+    ["tight, full of NaN", n, 0, NaN],
+  ])
+    await t.test(label, async () => {
+      const C = new Float32Array((m - 1) * ldc + n + extra + (ldc - n)).fill(
+        fill,
+      );
+      const got = await ssymm(
+        device,
+        "left",
+        "lower",
+        m,
+        n,
+        1,
+        A,
+        K,
+        B,
+        n,
+        0,
+        C,
+        ldc,
+      );
+      for (let idx = 0; idx < C.length; idx++) {
+        const [i, j] = [Math.floor(idx / ldc), idx % ldc];
+        const want = i < m && j < n ? expected(i, j) : fill;
+        assert.ok(
+          Object.is(got.C[idx], want),
+          `C[${idx}]: got ${got.C[idx]}, want ${want}`,
+        );
+      }
+    });
+});
