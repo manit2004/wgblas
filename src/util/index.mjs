@@ -22,6 +22,7 @@
  * | `device` | the guards every routine runs first |
  * | `constants` | values the JS dispatch side shares with shaders |
  * | `strided` | packing a strided vector before an O(n²) Level 2 kernel |
+ * | `scale` | a Level 2 routine's y := beta·y at alpha = 0, A and x unread |
  * | `f64` | splitting `Float64Array`s into double-double halves and back |
  * | `finite` | non-finite checks that steer triangular solves to substitution |
  * | `complex` | interleaving complex arrays for upload and back |

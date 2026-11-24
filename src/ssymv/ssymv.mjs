@@ -9,6 +9,7 @@ import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePasses, submit } from "../util/compute.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
 import { gatherStridedPass } from "../util/strided.mjs";
+import { betaScalePass } from "../util/scale.mjs";
 import { WGS, SSYMV_TILE } from "../util/constants.mjs";
 import { extractResult } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
@@ -98,10 +99,17 @@ export async function ssymv(
   const isLower =
     effLayout === "column-major" ? uplo === "upper" : uplo === "lower";
 
+  // Reference BLAS quick return (alpha = 0, beta = 1 leaves y as it is).
+  if (alpha === 0 && beta === 1) return yIsGpu ? {} : { y };
+  // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
+  const scaleOnly = alpha === 0;
+
   // Two passes: tiled partial sums over the stored triangle, then a reduce
   // that applies alpha/beta — see ssymv.wgsl.
-  const pipeline = await getPipeline(device, "ssymv");
-  const reducePipeline = await getPipeline(device, "reduce_partials");
+  const pipeline = scaleOnly ? null : await getPipeline(device, "ssymv");
+  const reducePipeline = scaleOnly
+    ? null
+    : await getPipeline(device, "reduce_partials");
   const numBlocks = Math.ceil(n / SSYMV_TILE);
 
   let ABuffer = null;
@@ -111,82 +119,96 @@ export async function ssymv(
   let partialBuffer = null;
   let reduceParams = null;
   let xPacked = null;
+  let scale = null;
 
   try {
-    ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssymv-A", false);
-    xBuffer = xIsGpu ? x._buf : uploadBuffer(device, x, "ssymv-x", false);
     yBuffer = yIsGpu ? y._buf : uploadBuffer(device, y, "ssymv-y", true);
-    // The tile kernel reads x at unit stride — pack a strided x first.
-    if (incx > 1)
-      xPacked = await gatherStridedPass(
+    let passes;
+    if (scaleOnly) {
+      scale = await betaScalePass(
         device,
-        xBuffer,
+        yBuffer,
         n,
-        incx,
-        "ssymv-x-packed",
+        incy,
+        beta,
+        "ssymv-scale",
       );
-    partialBuffer = createStorageBuffer(
-      device,
-      numBlocks * n * 4,
-      "ssymv-partials",
-    );
-    paramsBuffer = createParamsBuffer(
-      device,
-      [
-        { value: n, type: "u32" },
-        { value: lda, type: "u32" },
-        { value: isLower ? 0 : 1, type: "u32" },
-        { value: numBlocks, type: "u32" },
-      ],
-      "ssymv-params",
-    );
-    reduceParams = createParamsBuffer(
-      device,
-      [
-        { value: n, type: "u32" },
-        { value: numBlocks, type: "u32" },
-        { value: incy, type: "u32" },
-        { value: alpha, type: "f32" },
-        { value: beta, type: "f32" },
-      ],
-      "ssymv-reduce-params",
-    );
-
-    // One workgroup per stored-triangle tile, linear index spread over 2D.
-    const numTiles = (numBlocks * (numBlocks + 1)) / 2;
-    const maxWg = device.limits.maxComputeWorkgroupsPerDimension;
-    const tilesX = Math.min(numTiles, maxWg);
-    const tilesY = requireWorkgroupCount(
-      device,
-      Math.ceil(numTiles / tilesX),
-      "ssymv",
-      "y",
-    );
-    const passes = [
-      ...(xPacked ? [xPacked.pass] : []),
-      {
-        pipeline,
-        bindGroup: createBindGroup(device, pipeline.getBindGroupLayout(0), [
-          ABuffer,
-          xPacked ? xPacked.buffer : xBuffer,
-          partialBuffer,
-          paramsBuffer,
-        ]),
-        workgroups: { x: tilesX, y: tilesY },
-      },
-      {
-        pipeline: reducePipeline,
-        bindGroup: createBindGroup(
+      passes = [scale.pass];
+    } else {
+      ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssymv-A", false);
+      xBuffer = xIsGpu ? x._buf : uploadBuffer(device, x, "ssymv-x", false);
+      // The tile kernel reads x at unit stride — pack a strided x first.
+      if (incx > 1)
+        xPacked = await gatherStridedPass(
           device,
-          reducePipeline.getBindGroupLayout(0),
-          [partialBuffer, yBuffer, reduceParams],
-        ),
-        workgroups: Math.min(
-          Math.ceil(n / WGS),
-          device.limits.maxComputeWorkgroupsPerDimension,
-        ),
-      },
-    ];
+          xBuffer,
+          n,
+          incx,
+          "ssymv-x-packed",
+        );
+      partialBuffer = createStorageBuffer(
+        device,
+        numBlocks * n * 4,
+        "ssymv-partials",
+      );
+      paramsBuffer = createParamsBuffer(
+        device,
+        [
+          { value: n, type: "u32" },
+          { value: lda, type: "u32" },
+          { value: isLower ? 0 : 1, type: "u32" },
+          { value: numBlocks, type: "u32" },
+        ],
+        "ssymv-params",
+      );
+      reduceParams = createParamsBuffer(
+        device,
+        [
+          { value: n, type: "u32" },
+          { value: numBlocks, type: "u32" },
+          { value: incy, type: "u32" },
+          { value: alpha, type: "f32" },
+          { value: beta, type: "f32" },
+        ],
+        "ssymv-reduce-params",
+      );
+
+      // One workgroup per stored-triangle tile, linear index spread over 2D.
+      const numTiles = (numBlocks * (numBlocks + 1)) / 2;
+      const maxWg = device.limits.maxComputeWorkgroupsPerDimension;
+      const tilesX = Math.min(numTiles, maxWg);
+      const tilesY = requireWorkgroupCount(
+        device,
+        Math.ceil(numTiles / tilesX),
+        "ssymv",
+        "y",
+      );
+      passes = [
+        ...(xPacked ? [xPacked.pass] : []),
+        {
+          pipeline,
+          bindGroup: createBindGroup(device, pipeline.getBindGroupLayout(0), [
+            ABuffer,
+            xPacked ? xPacked.buffer : xBuffer,
+            partialBuffer,
+            paramsBuffer,
+          ]),
+          workgroups: { x: tilesX, y: tilesY },
+        },
+        {
+          pipeline: reducePipeline,
+          bindGroup: createBindGroup(
+            device,
+            reducePipeline.getBindGroupLayout(0),
+            [partialBuffer, yBuffer, reduceParams],
+          ),
+          workgroups: Math.min(
+            Math.ceil(n / WGS),
+            device.limits.maxComputeWorkgroupsPerDimension,
+          ),
+        },
+      ];
+    }
     const { commandEncoder, ts } = runComputePasses(device, passes);
     const readBuffer = yIsGpu
       ? null
@@ -212,5 +234,6 @@ export async function ssymv(
     if (partialBuffer) destroyBuffers(partialBuffer);
     if (reduceParams) destroyBuffers(reduceParams);
     if (xPacked) destroyBuffers(xPacked.buffer, xPacked.params);
+    if (scale) destroyBuffers(...scale.buffers);
   }
 }

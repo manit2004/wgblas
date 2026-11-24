@@ -15,6 +15,7 @@ import { WGS, SPLITK_CHUNK_ROWS_DD } from "../util/constants.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { splitDoubleDouble, mergeDoubleDoubleExact } from "../util/f64.mjs";
+import { betaScalePassF64 } from "../util/scale.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // dgemv: y := alpha * op(A) * x + beta * y, double-double (Dekker) f64
@@ -124,20 +125,24 @@ export async function dgemv(
   // Reference BLAS quick return (alpha = 0, beta = 1 leaves y as it is): no GPU
   // round trip, which would also round full-precision doubles.
   if (alpha === 0 && beta === 1) return yIsGpu ? {} : { y };
+  // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
+  const scaleOnly = alpha === 0;
 
   const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   const batchDeps = ["f64/utils/batch"]; // four-lane ops, both kernels
   const shaderName = isNoTrans ? "dgemv_n" : "dgemv_t";
   const entryPoint = isNoTrans ? "dgemv_n_main" : "dgemv_t_main";
-  const pipeline = await getPipeline(
-    device,
-    [...f64Deps, ...batchDeps, shaderName],
-    entryPoint,
-  );
+  const pipeline = scaleOnly
+    ? null
+    : await getPipeline(
+        device,
+        [...f64Deps, ...batchDeps, shaderName],
+        entryPoint,
+      );
   // Transpose: rows split into chunks for parallelism (dgemv_t.wgsl).
   const numChunks = isNoTrans ? 1 : Math.ceil(m / SPLITK_CHUNK_ROWS_DD);
   const reducePipeline =
-    numChunks > 1
+    !scaleOnly && numChunks > 1
       ? await getPipeline(
           device,
           [...f64Deps, "reduce_partials_f64"],
@@ -164,23 +169,26 @@ export async function dgemv(
   let reduceParams = null;
   let readHiBuffer = null;
   let readLoBuffer = null;
+  let scale = null;
 
   try {
-    if (AIsGpu) {
-      AHiBuffer = A._buf;
-      ALoBuffer = A._loBuf;
-    } else {
-      const ASplit = splitDoubleDouble(A);
-      AHiBuffer = uploadBuffer(device, ASplit.hi, "dgemv-AHi", false);
-      ALoBuffer = uploadBuffer(device, ASplit.lo, "dgemv-ALo", false);
-    }
-    if (xIsGpu) {
-      xHiBuffer = x._buf;
-      xLoBuffer = x._loBuf;
-    } else {
-      const xSplit = splitDoubleDouble(x);
-      xHiBuffer = uploadBuffer(device, xSplit.hi, "dgemv-xHi", false);
-      xLoBuffer = uploadBuffer(device, xSplit.lo, "dgemv-xLo", false);
+    if (!scaleOnly) {
+      if (AIsGpu) {
+        AHiBuffer = A._buf;
+        ALoBuffer = A._loBuf;
+      } else {
+        const ASplit = splitDoubleDouble(A);
+        AHiBuffer = uploadBuffer(device, ASplit.hi, "dgemv-AHi", false);
+        ALoBuffer = uploadBuffer(device, ASplit.lo, "dgemv-ALo", false);
+      }
+      if (xIsGpu) {
+        xHiBuffer = x._buf;
+        xLoBuffer = x._loBuf;
+      } else {
+        const xSplit = splitDoubleDouble(x);
+        xHiBuffer = uploadBuffer(device, xSplit.hi, "dgemv-xHi", false);
+        xLoBuffer = uploadBuffer(device, xSplit.lo, "dgemv-xLo", false);
+      }
     }
     if (yIsGpu) {
       yHiBuffer = y._buf;
@@ -202,7 +210,19 @@ export async function dgemv(
       { value: lda, type: "u32" },
     ];
     let passes;
-    if (isNoTrans) {
+    if (scaleOnly) {
+      scale = await betaScalePassF64(
+        device,
+        yHiBuffer,
+        yLoBuffer,
+        yLen,
+        incy,
+        betaHi[0],
+        betaLo[0],
+        "dgemv-scale",
+      );
+      passes = [scale.pass];
+    } else if (isNoTrans) {
       paramsBuffer = createParamsBuffer(device, commonParams, "dgemv-params");
       // One workgroup per row — dgemv_n.wgsl is a grid-stride loop, so
       // clamping here only costs parallelism.
@@ -337,5 +357,6 @@ export async function dgemv(
     if (reduceParams) destroyBuffers(reduceParams);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
     if (readLoBuffer) destroyBuffers(readLoBuffer);
+    if (scale) destroyBuffers(...scale.buffers);
   }
 }

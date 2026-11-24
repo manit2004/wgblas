@@ -295,3 +295,71 @@ test("ssymv alpha = 0 reads neither A nor x (regression)", async (t) => {
           assertIeeeMatch(got.y, stdlibReference(a).y, "y", 1e-4);
         });
 });
+
+// alpha = 0: reference BLAS (and stdlib) scales the output by beta without
+// reading the other operands, so NaN or ±Infinity there can't reach it — and
+// beta = 0 clears it, NaN included.
+test("ssymv alpha = 0 reads neither A nor x (regression)", async (t) => {
+  for (const uplo of ["lower", "upper"])
+    for (const n of [7, 300])
+      for (const beta of [0, 0.5])
+        for (const incy of [1, 3])
+          await t.test(`${uplo} n=${n} beta=${beta} incy=${incy}`, async () => {
+            const a = {
+              uplo,
+              n,
+              alpha: 0,
+              A: withValues(randomFloat32Array(n * n, -1, 1, 1), {
+                [at(n, 3, 1)]: NaN,
+                [at(n, 1, 3)]: Infinity,
+                [at(n, 2, 2)]: -Infinity,
+              }),
+              lda: n,
+              x: withValues(randomFloat32Array(n, -1, 1, 2), { 5: Infinity }),
+              incx: 1,
+              beta,
+              y: withValues(
+                randomFloat32Array((n - 1) * incy + 1, -1, 1, 3),
+                beta === 0 ? { 0: NaN } : {},
+              ),
+              incy,
+            };
+            const got = await ssymv(
+              device,
+              a.uplo,
+              a.n,
+              a.alpha,
+              a.A,
+              a.lda,
+              a.x,
+              a.incx,
+              a.beta,
+              a.y,
+              a.incy,
+            );
+            assertIeeeMatch(got.y, stdlibReference(a).y, "y", 1e-4);
+          });
+});
+
+// Reference BLAS quick return: alpha = 0 with beta = 1 leaves y as it is, with
+// no GPU work — the same array comes back, NaN in A, x and y included.
+test("ssymv alpha = 0 with beta = 1 returns y untouched", async () => {
+  const n = 5;
+  const y = withValues(randomFloat32Array(n, -1, 1, 7), { 3: NaN });
+  const before = Float32Array.from(y);
+  const got = await ssymv(
+    device,
+    "lower",
+    n,
+    0,
+    new Float32Array(n * n).fill(NaN),
+    n,
+    new Float32Array(n).fill(NaN),
+    1,
+    1,
+    y,
+    1,
+  );
+  assert.equal(got.y, y);
+  assert.deepEqual(got.y, before);
+});
