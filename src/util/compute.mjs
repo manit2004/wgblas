@@ -2,6 +2,11 @@
 import { beginTimestamp, resolveTimestamp } from "./benchmark.mjs";
 
 /**
+ * One compute dispatch: what {@link runComputePasses} encodes per pass.
+ * @typedef {{ pipeline: GPUComputePipeline, bindGroup: GPUBindGroup, workgroups: number | { x: number, y: number, z?: number } }} ComputePass
+ */
+
+/**
  * Finalises `commandEncoder` into a command buffer and submits it to the GPU queue.
  * @param {GPUDevice} device
  * @param {GPUCommandEncoder} commandEncoder
@@ -72,7 +77,7 @@ export function encodePass(
  * {@link runComputePass}. Like it, this only encodes: the caller adds any
  * readback copy, then calls {@link submit}.
  * @param {GPUDevice} device
- * @param {{ pipeline: GPUComputePipeline, bindGroup: GPUBindGroup, workgroups: number|{x:number,y:number,z?:number} }[]} passes
+ * @param {ComputePass[]} passes
  * @returns {{ commandEncoder: GPUCommandEncoder, ts: object|null }}
  */
 export function runComputePasses(device, passes) {

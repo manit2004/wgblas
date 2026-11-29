@@ -21,6 +21,12 @@ export declare class GpuMatrix {
   /** @internal */
   readonly _buf: GPUBuffer;
 
+  /** @internal Low (f32) halves of a Float64Array-backed matrix's double-double values; null otherwise. */
+  readonly _loBuf: GPUBuffer | null;
+
+  /** The GPUDevice this matrix's buffers live on; routines refuse operands from another device. */
+  readonly device: GPUDevice;
+
   /** Number of rows (logical shape, independent of layout). */
   readonly rows: number;
 

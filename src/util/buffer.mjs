@@ -362,11 +362,16 @@ export function vec4Usable(
 }
 
 /**
+ * One field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @typedef {{ value: number, type: "f32" | "u32" | "i32" }} ParamSpec
+ */
+
+/**
  * Packs an array of typed scalar values into a uniform buffer aligned to 16 bytes.
  * Each entry specifies the value and its WGSL type (`"f32"`, `"u32"`, or `"i32"`).
  * The order of entries must match the field order in the shader's `Params` struct.
  * @param {GPUDevice} device
- * @param {{ value: number, type: "f32"|"u32"|"i32" }[]} params
+ * @param {ParamSpec[]} params
  * @param {string} [label] - debug label visible in browser DevTools GPU inspection
  * @returns {GPUBuffer}
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUQueue/writeBuffer GPUQueue.writeBuffer()}

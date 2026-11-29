@@ -12,6 +12,12 @@ export declare class GpuVector {
   /** @internal */
   readonly _buf: GPUBuffer;
 
+  /** @internal Low (f32) halves of a Float64Array-backed vector's double-double values; null otherwise. */
+  readonly _loBuf: GPUBuffer | null;
+
+  /** The GPUDevice this vector's buffers live on; routines refuse operands from another device. */
+  readonly device: GPUDevice;
+
   /** Number of elements in the vector. */
   readonly length: number;
 
