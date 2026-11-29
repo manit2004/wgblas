@@ -4,13 +4,17 @@ Every routine in this library follows the same structure. Understanding it once 
 
 ## The general flow
 
-0. **Validate** — `requireGpuDevice` and `requireSameDevice` first, then the routine's own argument checks, all before any GPU work
-1. **Compile** — the WGSL shader is loaded and compiled into a compute pipeline by name, cached per device (e.g. `getPipeline(device, "saxpy")`; f64 routines pass an array of shader files, concatenated into one module)
-2. **Upload** — host arrays are written to GPU storage buffers with `uploadBuffer` (f64 data split into hi/lo `f32` halves first), skipped for operands already on the GPU (`GpuVector`/`GpuMatrix`); scalars and sizes go into a uniform buffer via `createParamsBuffer`
-3. **Bind** — buffers are grouped into a bind group with `createBindGroup`, in the order the shader declares its `@binding`s
-4. **Dispatch** — `runComputePass` (or `runComputePasses` for dependent multi-pass routines, one command encoder) dispatches enough workgroups to cover the work, sized by `calcWorkgroups`; if benchmarking was enabled at `init()` time, timestamp writes bracket the pass(es) to record GPU start and end times
-5. **Read back** — `stageReadback` encodes a copy into a pooled `MAP_READ` buffer, `submit` sends the encoder, and `extractResult` maps it and copies the result out (merging hi/lo back into `f64` for double precision); with benchmarking on, `extractTimestamp` turns the timestamps into `gpuTimeMs`. Skipped when the output is a GPU-resident operand
-6. **Destroy** — temporary GPU buffers are freed in a `finally` via `destroyBuffers` (WebGPU does not garbage-collect them); GPU-resident operands are left alone
+0. **Validate arguments** — `requireGpuDevice` and `requireSameDevice`, then the shared checks in `validate`, all before any GPU work; `requireSameResidency` also returns whether the operands are GPU-resident
+1. **Early return: empty output** — `m = 0` or `n = 0` returns the output untouched
+2. **Validate shapes** — each matrix's leading dimension and size (`requireMatrixStorage`, `requireSquareStorage`)
+3. **Early return: output unchanged** — reference BLAS's quick return (e.g. `alpha = 0` with `beta = 1`)
+4. **Row-major view** — a column-major operand is read as its transpose (`layoutOf`, `flipTrans`)
+5. **Compile** — the WGSL shader is compiled into a compute pipeline by name, cached per device (`getPipeline(device, "saxpy")`)
+6. **Upload** — inside the `try`: `operandBuffer` takes a `GpuVector`'s or `GpuMatrix`'s own buffer or uploads a host array (f64 split into hi/lo `f32` halves); scalars and sizes go into a uniform buffer via `createParamsBuffer`
+7. **Bind** — buffers are grouped into a bind group with `createBindGroup`, in `@binding` order
+8. **Dispatch** — `runComputePass` (or `runComputePasses`, one command encoder) dispatches enough workgroups to cover the work; with benchmarking on, timestamp writes bracket the pass(es)
+9. **Read back** — `stageReadback` copies the output into a pooled `MAP_READ` buffer and `extractResult` maps it (f64: both halves through one map, `stageReadbackPair`); `extractTimestamp` gives `gpuTimeMs`. Skipped for a GPU-resident output
+10. **Destroy** — temporary buffers are freed in the `finally` via `destroyBuffers`; GPU-resident operands are left alone
 
 All routines are `async` because GPU operations — dispatching and mapping — are asynchronous by nature.
 
