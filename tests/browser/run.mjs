@@ -32,6 +32,9 @@
 //                           on SwiftShader, its CPU renderer; headed uses the
 //                           GPU (and needs a display).
 //   WGBLAS_BROWSER_ARGS     Chrome only: extra flags, space-separated
+//   WGBLAS_BROWSER_OPTIONAL_WEBGPU
+//                           "1": a browser with no WebGPU adapter skips the
+//                           run (exit 0, with a notice) instead of failing it
 import { chromium, firefox, webkit } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,9 +145,14 @@ try {
 }
 
 if (events.missingAdapter) {
-  console.error(
-    `the browser offers no WebGPU adapter: ${events.missingAdapter}`,
-  );
+  const why = `the browser offers no WebGPU adapter: ${events.missingAdapter}`;
+  // A browser whose WebGPU may simply be off (WebKit: see test-browser.yml)
+  // is a skip, not a failure — said so in CI's run summary.
+  if (process.env.WGBLAS_BROWSER_OPTIONAL_WEBGPU === "1") {
+    console.log(`::notice title=Browser tests skipped::${why}`);
+    process.exit(0);
+  }
+  console.error(why);
   process.exit(1);
 }
 printSummary(events.summary);

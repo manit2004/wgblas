@@ -93,16 +93,21 @@ jobs:
       fail-fast: false
       # macOS only: WebKit's Linux ports (WebKitGTK and WPE, what Playwright
       # builds there) don't offer WebGPU, and Playwright has no WebKit for
-      # Windows. On macOS it is Safari's engine, with WebGPU on Metal (the
-      # runner's paravirtual GPU, as for Dawn and wgpu on macOS).
+      # Windows. On macos-15, Playwright's WebKit 27.2 offered none either
+      # (navigator.gpu undefined); macOS 26 is the release whose Safari turns
+      # WebGPU on by default, so the job runs there.
       matrix:
-        os: [macos-15]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Non-blocking until a run shows the suite passes in WebKit.
     continue-on-error: true
     env:
       WGBLAS_BROWSER: webkit
+      # Until a run shows Playwright's WebKit offering WebGPU, no adapter is a
+      # skip (with a notice in the run summary), not a failure. Failing tests
+      # still fail the job.
+      WGBLAS_BROWSER_OPTIONAL_WEBGPU: "1"
       # A visible window, as Firefox needs one for WebGPU; macOS runners have
       # a display, so no virtual one is needed.
       WGBLAS_BROWSER_HEADED: "1"
