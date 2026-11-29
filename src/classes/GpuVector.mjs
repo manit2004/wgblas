@@ -15,6 +15,10 @@ import { Complex32Array } from "./Complex32.mjs";
 import { Complex64Array } from "./Complex64.mjs";
 
 export class GpuVector {
+  // The class's name for messages, written out: a bundler or minifier renames
+  // classes, and `.name` with them (to `_GpuVector`, or a single letter).
+  static typeName = "GpuVector";
+
   constructor(
     buffer,
     length,

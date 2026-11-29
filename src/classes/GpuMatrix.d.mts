@@ -16,6 +16,9 @@ import { Complex64Array } from "./Complex64.mjs";
  * @category Classes
  */
 export declare class GpuMatrix {
+  /** @internal The class's name for error messages, which survives bundling and minification (`.name` doesn't). */
+  static readonly typeName: "GpuMatrix";
+
   private constructor();
 
   /** @internal */

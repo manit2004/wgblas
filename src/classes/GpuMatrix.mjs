@@ -15,6 +15,10 @@ import { Complex32Array } from "./Complex32.mjs";
 import { Complex64Array } from "./Complex64.mjs";
 
 export class GpuMatrix {
+  // The class's name for messages, written out: a bundler or minifier renames
+  // classes, and `.name` with them (to `_GpuMatrix`, or a single letter).
+  static typeName = "GpuMatrix";
+
   constructor(
     buffer,
     rows,

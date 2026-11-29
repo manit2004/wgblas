@@ -80,12 +80,16 @@ export function requirePositive(values) {
  * @param {string} name
  * @param {unknown} value
  * @param {Function} HostType - e.g. `Float32Array`
- * @param {Function} GpuType - `GpuVector` or `GpuMatrix`
+ * @param {Function} GpuType - `GpuVector` or `GpuMatrix`. Its message uses
+ *   the class's own `typeName`: `.name` doesn't survive bundling or
+ *   minification. (`HostType` is a built-in, whose `.name` does.)
  * @throws {Error} e.g. `"A must be a Float32Array or GpuMatrix."`
  */
 export function requireOperand(name, value, HostType, GpuType) {
   if (!(value instanceof HostType) && !(value instanceof GpuType))
-    throw new Error(`${name} must be a ${HostType.name} or ${GpuType.name}.`);
+    throw new Error(
+      `${name} must be a ${HostType.name} or ${GpuType.typeName}.`,
+    );
 }
 
 /**
@@ -128,7 +132,7 @@ export function requireMatchingResidency(operands, HostType) {
   const [a, b] = Object.values(operands).map((v) => v instanceof GpuMatrix);
   if (a !== b)
     throw new Error(
-      `${listNames(Object.keys(operands))} must both be GpuMatrix or both be ${HostType.name}.`,
+      `${listNames(Object.keys(operands))} must both be ${GpuMatrix.typeName} or both be ${HostType.name}.`,
     );
   return a;
 }
