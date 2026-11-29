@@ -2,13 +2,13 @@ import {
   uploadBuffer,
   createParamsBuffer,
   createStorageBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { hasNonFinite, triangleHasNonFinite } from "../util/finite.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { beginTimedEncoder, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
@@ -201,7 +201,6 @@ export async function dtrsv(
   let scatterParams = null;
   const solveParamsList = [];
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (AIsGpu) {
@@ -430,10 +429,7 @@ export async function dtrsv(
     const ts = resolveTimestamp(device, commandEncoder, querySet);
     readHiBuffer = xIsGpu
       ? null
-      : stageReadback(device, commandEncoder, xHiBuffer);
-    readLoBuffer = xIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, xLoBuffer);
+      : stageReadbackPair(device, commandEncoder, xHiBuffer, xLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -444,10 +440,8 @@ export async function dtrsv(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, x);
     if (gpuTimeMs !== undefined) return { x: result, gpuTimeMs };
     return { x: result };
@@ -465,6 +459,5 @@ export async function dtrsv(
     if (scatterParams) destroyBuffers(scatterParams);
     destroyBuffers(solveParamsList);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

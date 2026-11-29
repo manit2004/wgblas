@@ -1,12 +1,12 @@
 import {
   uploadBuffer,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { calcWorkgroups } from "../util/workgroup.mjs";
@@ -63,9 +63,7 @@ export async function dswap(device, n, x, incx, y, incy) {
   let yLoBuffer = null;
   let paramsBuffer = null;
   let xReadHiBuffer = null;
-  let xReadLoBuffer = null;
   let yReadHiBuffer = null;
-  let yReadLoBuffer = null;
 
   try {
     if (xIsGpu) {
@@ -106,16 +104,10 @@ export async function dswap(device, n, x, incx, y, incy) {
     );
     xReadHiBuffer = xIsGpu
       ? null
-      : stageReadback(device, commandEncoder, xHiBuffer);
-    xReadLoBuffer = xIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, xLoBuffer);
+      : stageReadbackPair(device, commandEncoder, xHiBuffer, xLoBuffer);
     yReadHiBuffer = yIsGpu
       ? null
-      : stageReadback(device, commandEncoder, yHiBuffer);
-    yReadLoBuffer = yIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, yLoBuffer);
+      : stageReadbackPair(device, commandEncoder, yHiBuffer, yLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -127,14 +119,10 @@ export async function dswap(device, n, x, incx, y, incy) {
       return {};
     }
 
-    const xHi = await extractResult(xReadHiBuffer, Float32Array);
-    xReadHiBuffer = null; // extractResult already destroyed it
-    const xLo = await extractResult(xReadLoBuffer, Float32Array);
-    xReadLoBuffer = null;
-    const yHi = await extractResult(yReadHiBuffer, Float32Array);
+    const { hi: xHi, lo: xLo } = await extractResultPair(xReadHiBuffer);
+    xReadHiBuffer = null;
+    const { hi: yHi, lo: yLo } = await extractResultPair(yReadHiBuffer);
     yReadHiBuffer = null;
-    const yLo = await extractResult(yReadLoBuffer, Float32Array);
-    yReadLoBuffer = null;
     // Each swapped element is the other vector's value, bit for bit.
     const xBefore = Float64Array.from(x);
     const yBefore = Float64Array.from(y);
@@ -155,8 +143,6 @@ export async function dswap(device, n, x, incx, y, incy) {
     // Only reached if extractTimestamp or extractResult threw before
     // clearing these — on the success path they're already null.
     if (xReadHiBuffer) destroyBuffers(xReadHiBuffer);
-    if (xReadLoBuffer) destroyBuffers(xReadLoBuffer);
     if (yReadHiBuffer) destroyBuffers(yReadHiBuffer);
-    if (yReadLoBuffer) destroyBuffers(yReadLoBuffer);
   }
 }

@@ -1,6 +1,6 @@
 /** @module devdocs/utility-functions/result */
 
-import { releaseReadback } from "./buffer.mjs";
+import { releaseReadback, pairSplitOf } from "./buffer.mjs";
 
 /**
  * Maps `readBuffer` for CPU access, copies its contents into a new typed array, then unmaps.
@@ -27,6 +27,30 @@ export async function extractResult(
     readBuffer.unmap();
     unmapped = true;
     return /** @type {InstanceType<T>} */ (result);
+  } finally {
+    if (unmapped) releaseReadback(readBuffer);
+    else readBuffer.destroy();
+  }
+}
+
+/**
+ * {@link extractResult} for a buffer from `stageReadbackPair`: maps it once
+ * and returns its two halves as `Float32Array`s (a double-double result's hi
+ * and lo), then returns it to the readback pool.
+ * @param {GPUBuffer} readBuffer - from `stageReadbackPair`
+ * @returns {Promise<{ hi: Float32Array, lo: Float32Array }>}
+ */
+export async function extractResultPair(readBuffer) {
+  const split = pairSplitOf(readBuffer);
+  let unmapped = false;
+  try {
+    await readBuffer.mapAsync(GPUMapMode.READ);
+    const range = readBuffer.getMappedRange();
+    const hi = new Float32Array(range.slice(0, split));
+    const lo = new Float32Array(range.slice(split));
+    readBuffer.unmap();
+    unmapped = true;
+    return { hi, lo };
   } finally {
     if (unmapped) releaseReadback(readBuffer);
     else readBuffer.destroy();

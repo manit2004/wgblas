@@ -2,14 +2,14 @@ import {
   uploadBuffer,
   createParamsBuffer,
   createStorageBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
   vec4ViewBinding,
   vec4Usable,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { beginTimedEncoder, encodePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
@@ -188,7 +188,6 @@ export async function dtrmm(
   let triLoParams = null;
   let gemmParams = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
   let outAdopted = false; // true once B._buf/_loBuf point at outHi/outLo
 
   try {
@@ -383,10 +382,7 @@ export async function dtrmm(
     const ts = resolveTimestamp(device, commandEncoder, querySet);
     readHiBuffer = BIsGpu
       ? null
-      : stageReadback(device, commandEncoder, outHiBuffer);
-    readLoBuffer = BIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, outLoBuffer);
+      : stageReadbackPair(device, commandEncoder, outHiBuffer, outLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -403,10 +399,8 @@ export async function dtrmm(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, B);
     if (gpuTimeMs !== undefined) return { B: result, gpuTimeMs };
     return { B: result };
@@ -424,6 +418,5 @@ export async function dtrmm(
     if (triLoParams) destroyBuffers(triLoParams);
     if (gemmParams) destroyBuffers(gemmParams);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }
