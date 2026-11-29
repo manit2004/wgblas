@@ -20,6 +20,8 @@
  * | `result` | mapping a readback buffer and copying the result out |
  * | `benchmark` | timestamp queries behind `gpuTimeMs` |
  * | `device` | the guards every routine runs first |
+ * | `validate` | the argument checks routines repeat: integers, scalars, flags, operand types, matrix sizes |
+ * | `layout` | a matrix operand's effective layout, and flipping a transpose flag |
  * | `constants` | values the JS dispatch side shares with shaders |
  * | `strided` | packing a strided vector before an O(n²) Level 2 kernel |
  * | `scale` | a Level 2 routine's y := beta·y at alpha = 0, A and x unread |

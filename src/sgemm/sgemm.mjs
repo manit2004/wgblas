@@ -1,9 +1,11 @@
 import {
-  uploadBuffer,
+  operandBuffer,
   createStorageBuffer,
-  createOutputBuffer,
+  outputBuffer,
   holdsOnlyMatrix,
   createParamsBuffer,
+  u32,
+  f32,
   stageReadback,
   destroyBuffers,
   vec4ViewBinding,
@@ -19,6 +21,17 @@ import { requireWorkgroupCount } from "../util/workgroup.mjs";
 import { prefersLargeTile } from "../util/tiles.mjs";
 import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
+import {
+  requireOneOf,
+  requireScalar,
+  requireIntegers,
+  requireNonNegative,
+  requirePositive,
+  requireOperand,
+  requireSameResidency,
+  requireMatrixStorage,
+} from "../util/validate.mjs";
+import { layoutOf, flipTrans } from "../util/layout.mjs";
 
 export async function sgemm(
   device,
@@ -37,143 +50,69 @@ export async function sgemm(
   ldc,
   layout = "row-major",
 ) {
-  let AIsGpu = A instanceof GpuMatrix;
-  let BIsGpu = B instanceof GpuMatrix;
-  const CIsGpu = C instanceof GpuMatrix;
-
+  // Validate arguments
+  // Before any GPU work; the steps from here on follow src/README.md.
   requireGpuDevice(device);
   requireSameDevice(device, "sgemm", { A, B, C });
-  if (transA !== "no-transpose" && transA !== "transpose")
-    throw new Error("transA must be 'no-transpose' or 'transpose'.");
-  if (transB !== "no-transpose" && transB !== "transpose")
-    throw new Error("transB must be 'no-transpose' or 'transpose'.");
-  if (layout !== "row-major" && layout !== "column-major")
-    throw new Error("layout must be 'row-major' or 'column-major'.");
-  if (typeof alpha !== "number") throw new Error("alpha must be a number.");
-  if (Number.isNaN(alpha)) throw new Error("alpha must not be NaN.");
-  if (!Number.isFinite(alpha)) throw new Error("alpha must be finite.");
-  if (typeof beta !== "number") throw new Error("beta must be a number.");
-  if (Number.isNaN(beta)) throw new Error("beta must not be NaN.");
-  if (!Number.isFinite(beta)) throw new Error("beta must be finite.");
-  if (
-    !Number.isInteger(m) ||
-    !Number.isInteger(n) ||
-    !Number.isInteger(k) ||
-    !Number.isInteger(lda) ||
-    !Number.isInteger(ldb) ||
-    !Number.isInteger(ldc)
-  )
-    throw new Error("m, n, k, lda, ldb, and ldc must be integers.");
-  if (!AIsGpu && !(A instanceof Float32Array))
-    throw new Error("A must be a Float32Array or GpuMatrix.");
-  if (!BIsGpu && !(B instanceof Float32Array))
-    throw new Error("B must be a Float32Array or GpuMatrix.");
-  if (!CIsGpu && !(C instanceof Float32Array))
-    throw new Error("C must be a Float32Array or GpuMatrix.");
-  if ((AIsGpu || BIsGpu) && !CIsGpu)
-    throw new Error("C must be a GpuMatrix when A or B is a GpuMatrix.");
-  if (CIsGpu && (!AIsGpu || !BIsGpu))
-    throw new Error("A and B must be GpuMatrix when C is a GpuMatrix.");
-  if (m < 0 || n < 0 || k < 0)
-    throw new Error("m, n, and k must be non-negative.");
-  if (lda <= 0 || ldb <= 0 || ldc <= 0)
-    throw new Error("lda, ldb, and ldc must be positive.");
-  if (m === 0 || n === 0) return CIsGpu ? {} : { C };
+  requireOneOf("transA", transA, ["no-transpose", "transpose"]);
+  requireOneOf("transB", transB, ["no-transpose", "transpose"]);
+  requireOneOf("layout", layout, ["row-major", "column-major"]);
+  requireScalar("alpha", alpha);
+  requireScalar("beta", beta);
+  requireIntegers({ m, n, k, lda, ldb, ldc });
+  requireOperand("A", A, Float32Array, GpuMatrix);
+  requireOperand("B", B, Float32Array, GpuMatrix);
+  requireOperand("C", C, Float32Array, GpuMatrix);
+  // A, B and C all live on the GPU or all on the host.
+  const onGpu = requireSameResidency({ A, B }, "C", C);
+  requireNonNegative({ m, n, k });
+  requirePositive({ lda, ldb, ldc });
 
-  // GpuMatrix's own .layout wins over the shared `layout` argument.
-  const effLayoutA = AIsGpu ? A.layout : layout;
-  const effLayoutB = BIsGpu ? B.layout : layout;
-  const effLayoutC = CIsGpu ? C.layout : layout;
+  // Early return: empty C
+  // Nothing to compute, and no shapes to check.
+  if (m === 0 || n === 0) return onGpu ? {} : { C };
 
-  // Shape validation, before any layout-driven swapping below.
-  // A: op(A) is m x k; A itself is m x k or k x m depending on transA.
-  const aRows = effLayoutA === "column-major" ? k : m;
-  const aCols = effLayoutA === "column-major" ? m : k;
-  const aOuter = transA === "no-transpose" ? aRows : aCols; // # of stored chunks
-  const aInner = transA === "no-transpose" ? aCols : aRows; // required chunk length
-  if (lda < aInner)
-    throw new Error(
-      `lda must be >= ${effLayoutA === "column-major" ? "rows" : "cols"} of A as stored.`,
-    );
-  if (AIsGpu) {
-    if (lda !== A.lda)
-      throw new Error("lda must match A.lda when A is a GpuMatrix.");
-    const [aLogRows, aLogCols] = transA === "no-transpose" ? [m, k] : [k, m];
-    if (A.rows < aLogRows || A.cols < aLogCols)
-      throw new Error("A is too small for the given m, k, and transA.");
-  } else if (A.length < (aOuter - 1) * lda + aInner) {
-    throw new Error(
-      "A does not have enough elements for the given dimensions and lda.",
-    );
-  }
+  // Validate shapes
+  // As the caller sees them: A is m×k (k×m transposed), B is k×n (n×k
+  // transposed), C is m×n.
+  requireMatrixStorage("A", A, lda, "lda", {
+    rows: transA === "no-transpose" ? m : k,
+    cols: transA === "no-transpose" ? k : m,
+    layout: layoutOf(A, layout),
+  });
+  requireMatrixStorage("B", B, ldb, "ldb", {
+    rows: transB === "no-transpose" ? k : n,
+    cols: transB === "no-transpose" ? n : k,
+    layout: layoutOf(B, layout),
+  });
+  requireMatrixStorage("C", C, ldc, "ldc", {
+    rows: m,
+    cols: n,
+    layout: layoutOf(C, layout),
+  });
 
-  // B: same reasoning as A, with op(B) = k x n.
-  const bRows = effLayoutB === "column-major" ? n : k;
-  const bCols = effLayoutB === "column-major" ? k : n;
-  const bOuter = transB === "no-transpose" ? bRows : bCols;
-  const bInner = transB === "no-transpose" ? bCols : bRows;
-  if (ldb < bInner)
-    throw new Error(
-      `ldb must be >= ${effLayoutB === "column-major" ? "rows" : "cols"} of B as stored.`,
-    );
-  if (BIsGpu) {
-    if (ldb !== B.lda)
-      throw new Error("ldb must match B.lda when B is a GpuMatrix.");
-    const [bLogRows, bLogCols] = transB === "no-transpose" ? [k, n] : [n, k];
-    if (B.rows < bLogRows || B.cols < bLogCols)
-      throw new Error("B is too small for the given n, k, and transB.");
-  } else if (B.length < (bOuter - 1) * ldb + bInner) {
-    throw new Error(
-      "B does not have enough elements for the given dimensions and ldb.",
-    );
-  }
-
-  // C: always m x n (no trans flag) — layout only affects lda/storage order.
-  const cOuter = effLayoutC === "column-major" ? n : m;
-  const cInner = effLayoutC === "column-major" ? m : n;
-  if (ldc < cInner)
-    throw new Error(
-      `ldc must be >= ${effLayoutC === "column-major" ? "rows" : "cols"} of C as stored.`,
-    );
-  if (CIsGpu) {
-    if (ldc !== C.lda)
-      throw new Error("ldc must match C.lda when C is a GpuMatrix.");
-    if (C.rows < m || C.cols < n)
-      throw new Error("C is too small for the given m and n.");
-  } else if (C.length < (cOuter - 1) * ldc + cInner) {
-    throw new Error(
-      "C does not have enough elements for the given dimensions and ldc.",
-    );
-  }
-
-  // Column-major A/B reinterpreted row-major is A^T/B^T — flip the trans flag.
-  if (effLayoutA === "column-major")
-    transA = transA === "no-transpose" ? "transpose" : "no-transpose";
-  if (effLayoutB === "column-major")
-    transB = transB === "no-transpose" ? "transpose" : "no-transpose";
-
-  // Column-major C: compute C^T = op(B)^T * op(A)^T instead (swap A/B, flip trans, swap m<->n).
-  if (effLayoutC === "column-major") {
-    [A, B] = [B, A];
-    [AIsGpu, BIsGpu] = [BIsGpu, AIsGpu];
-    [lda, ldb] = [ldb, lda];
-    [transA, transB] = [
-      transB === "no-transpose" ? "transpose" : "no-transpose",
-      transA === "no-transpose" ? "transpose" : "no-transpose",
-    ];
-    [m, n] = [n, m];
-  }
-
+  // Early return: C unchanged
   // Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C
   // as it is — no GPU work at all.
-  if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
+  if ((alpha === 0 || k === 0) && beta === 1) return onGpu ? {} : { C };
 
-  // alpha = 0: C := beta*C, and A and B are never read — the kernel runs
-  // with k = 0 (no multiply; it already zeroes the product term), and host
-  // arrays aren't uploaded: one small placeholder stands in for both.
+  // Row-major view
+  // The kernels are row-major: column-major A or B is read as its transpose;
+  // column-major C is computed as C^T = op(B)^T op(A)^T.
+  if (layoutOf(A, layout) === "column-major") transA = flipTrans(transA);
+  if (layoutOf(B, layout) === "column-major") transB = flipTrans(transB);
+  if (layoutOf(C, layout) === "column-major") {
+    [A, B, lda, ldb, m, n] = [B, A, ldb, lda, n, m];
+    [transA, transB] = [flipTrans(transB), flipTrans(transA)];
+  }
+
+  // alpha = 0
+  // C := beta*C, and A and B are never read — the kernel runs with k = 0
+  // (no multiply; it already zeroes the product term), and host arrays
+  // aren't uploaded: one small placeholder stands in for both.
   const skipAB = alpha === 0;
-  const kRun = skipAB ? 0 : k;
 
+  // Tile choice
   // Shape-based auto-select — see sgemm_small.wgsl/sgemm_large.wgsl.
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(m / BM_LARGE);
@@ -181,59 +120,71 @@ export async function sgemm(
   // see util/tiles.mjs.
   const useLargeTile = await prefersLargeTile(device, m, n);
 
+  // Compile
   const pipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",
   );
 
-  const unread =
-    skipAB && !AIsGpu ? createStorageBuffer(device, 16, "sgemm-unread") : null;
-  const ABuffer = AIsGpu
-    ? A._buf
-    : (unread ?? uploadBuffer(device, A, "sgemm-A", false));
-  const BBuffer = BIsGpu
-    ? B._buf
-    : (unread ?? uploadBuffer(device, B, "sgemm-B", false));
-  // beta = 0 makes C write-only; when it holds nothing but the m x n result,
-  // the kernel overwrites all of it, so it isn't uploaded.
-  const CBuffer = CIsGpu
-    ? C._buf
-    : beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)
-      ? createOutputBuffer(device, C.byteLength, "sgemm-C")
-      : uploadBuffer(device, C, "sgemm-C", true);
-  // Vectorized-load enablement — kernel-side view after the column-major swap.
-  // op(A) is m×k (no-trans) or k×m (trans); op(B) is k×n or n×k.
-  const aNot = transA === "no-transpose";
-  const bNot = transB === "no-transpose";
-  const useVecA =
-    !skipAB && vec4Usable(ABuffer, lda, aNot ? m : k, aNot ? k : m);
-  const useVecB =
-    !skipAB && vec4Usable(BBuffer, ldb, bNot ? k : n, bNot ? n : k);
-  const paramsBuffer = createParamsBuffer(
-    device,
-    [
-      { value: m, type: "u32" },
-      { value: n, type: "u32" },
-      { value: kRun, type: "u32" },
-      { value: alpha, type: "f32" },
-      { value: beta, type: "f32" },
-      { value: lda, type: "u32" },
-      { value: ldb, type: "u32" },
-      { value: ldc, type: "u32" },
-      { value: transA === "transpose" ? 1 : 0, type: "u32" },
-      { value: transB === "transpose" ? 1 : 0, type: "u32" },
-      { value: useVecA ? 1 : 0, type: "u32" },
-      { value: useVecB ? 1 : 0, type: "u32" },
-      { value: 0, type: "u32" }, // uplo: full C (gemmtr masks are for sgemmtr/ssyrk/ssyr2k)
-      { value: 0, type: "u32" }, // offA/offB/offC: whole buffers
-      { value: 0, type: "u32" },
-      { value: 0, type: "u32" },
-      { value: 0, type: "u32" }, // kTri: dense operands
-    ],
-    "sgemm-params",
-  );
+  // Each is null until made: a failed upload leaves the rest uncreated, and
+  // the finally below skips them.
+  let unread = null;
+  let ABuffer = null;
+  let BBuffer = null;
+  let CBuffer = null;
+  let paramsBuffer = null;
 
   try {
+    // Upload
+    // A GpuMatrix is already on the GPU. At alpha = 0 neither A nor B is read,
+    // so one 16-byte placeholder stands in for both host arrays.
+    unread =
+      skipAB && !onGpu ? createStorageBuffer(device, 16, "sgemm-unread") : null;
+    ABuffer = unread ?? operandBuffer(device, A, "sgemm-A");
+    BBuffer = unread ?? operandBuffer(device, B, "sgemm-B");
+
+    // beta = 0 makes C write-only: if it holds nothing but the m×n result, the
+    // kernel overwrites all of it, so it isn't uploaded.
+    CBuffer = outputBuffer(
+      device,
+      C,
+      "sgemm-C",
+      beta === 0 && holdsOnlyMatrix(C.length, m, n, ldc),
+    );
+
+    // Vectorized loads, for the kernel's view: A stored m×k (k×m transposed),
+    // B stored k×n (n×k transposed).
+    const [aRows, aCols] = transA === "no-transpose" ? [m, k] : [k, m];
+    const [bRows, bCols] = transB === "no-transpose" ? [k, n] : [n, k];
+    const useVecA = !skipAB && vec4Usable(ABuffer, lda, aRows, aCols);
+    const useVecB = !skipAB && vec4Usable(BBuffer, ldb, bRows, bCols);
+
+    // The shader's Params struct, field by field.
+    paramsBuffer = createParamsBuffer(
+      device,
+      [
+        u32(m),
+        u32(n),
+        u32(skipAB ? 0 : k), // k = 0: no multiply when A and B are skipped
+        f32(alpha),
+        f32(beta),
+        u32(lda),
+        u32(ldb),
+        u32(ldc),
+        u32(Number(transA === "transpose")),
+        u32(Number(transB === "transpose")),
+        u32(Number(useVecA)),
+        u32(Number(useVecB)),
+        u32(0), // uplo: all of C (sgemmtr, ssyrk and ssyr2k mask a triangle)
+        u32(0), // offA, offB, offC: whole buffers
+        u32(0),
+        u32(0),
+        u32(0), // kTri: dense operands
+      ],
+      "sgemm-params",
+    );
+
+    // Bind
     const bindGroup = createBindGroup(device, pipeline.getBindGroupLayout(0), [
       ABuffer,
       vec4ViewBinding(device, ABuffer),
@@ -243,6 +194,7 @@ export async function sgemm(
       paramsBuffer,
     ]);
 
+    // Dispatch
     const wgCount = useLargeTile
       ? {
           x: requireWorkgroupCount(device, largeWgX, "sgemm", "x"),
@@ -268,7 +220,9 @@ export async function sgemm(
       bindGroup,
       wgCount,
     );
-    const readBuffer = CIsGpu
+
+    // Read back
+    const readBuffer = onGpu
       ? null
       : stageReadback(device, commandEncoder, CBuffer);
 
@@ -276,7 +230,7 @@ export async function sgemm(
 
     const gpuTimeMs = await extractTimestamp(ts);
 
-    if (CIsGpu) {
+    if (onGpu) {
       if (gpuTimeMs !== undefined) return { gpuTimeMs };
       return {};
     }
@@ -285,12 +239,9 @@ export async function sgemm(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (unread) destroyBuffers(unread);
-    else {
-      if (!AIsGpu) destroyBuffers(ABuffer);
-      if (!BIsGpu) destroyBuffers(BBuffer);
-    }
-    if (!CIsGpu) destroyBuffers(CBuffer);
+    // Destroy
+    // The buffers this call made; GpuMatrix operands keep their own.
+    if (!onGpu) destroyBuffers(unread ?? [ABuffer, BBuffer], CBuffer);
     destroyBuffers(paramsBuffer);
   }
 }

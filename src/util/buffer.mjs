@@ -1,12 +1,14 @@
 /** @module devdocs/utility-functions/buffer */
 
 /**
- * Destroys one or more GPU buffers. Accepts individual buffers or arrays of buffers.
- * @param {...(GPUBuffer|GPUBuffer[])} buffers
+ * Destroys one or more GPU buffers. Accepts individual buffers or arrays of
+ * buffers; `null` and `undefined` are skipped, so a `finally` can pass
+ * buffers a failed setup never created.
+ * @param {...(GPUBuffer|null|undefined|(GPUBuffer|null|undefined)[])} buffers
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUBuffer/destroy GPUBuffer.destroy()}
  */
 export function destroyBuffers(...buffers) {
-  buffers.flat().forEach((b) => b.destroy());
+  buffers.flat().forEach((b) => b?.destroy());
 }
 
 /**
@@ -77,6 +79,26 @@ export function uploadBuffer(
 }
 
 /**
+ * The GPU buffer a routine reads an operand from: a `GpuVector`'s or
+ * `GpuMatrix`'s own, or else the host array uploaded into a new one, which
+ * the caller destroys when done (see {@link uploadBuffer}).
+ *
+ * Tells the two apart by `ArrayBuffer.isView` (true for every typed array)
+ * rather than `instanceof`, since the GPU classes import this module.
+ * @param {GPUDevice} device
+ * @param {Float32Array | Uint32Array | Int32Array | { _buf: GPUBuffer }} operand
+ * @param {string} [label] - the upload's debug label
+ * @param {boolean} [readback=false] - add `COPY_SRC` to an upload, for an
+ *   output read back afterwards
+ * @returns {GPUBuffer}
+ */
+export function operandBuffer(device, operand, label, readback = false) {
+  return ArrayBuffer.isView(operand)
+    ? uploadBuffer(device, operand, label, readback)
+    : operand._buf;
+}
+
+/**
  * Whether an output array holds nothing but its matrix: no stride padding
  * (`ld` equals the stored inner dimension) and nothing past the last stride.
  * With BLAS's `beta = 0` such an output is write-only — the kernel writes
@@ -116,6 +138,26 @@ export function createOutputBuffer(device, byteSize, label = "blas-output") {
       GPUBufferUsage.COPY_DST |
       GPUBufferUsage.COPY_SRC,
   });
+}
+
+/**
+ * The GPU buffer a routine writes its result into: a `GpuVector`'s or
+ * `GpuMatrix`'s own; for a host array the kernel overwrites entirely
+ * (`overwritten`, e.g. BLAS's beta = 0 with {@link holdsOnlyMatrix}), a
+ * fresh buffer with nothing uploaded ({@link createOutputBuffer}); otherwise
+ * the host array uploaded, ready for readback.
+ * @param {GPUDevice} device
+ * @param {Float32Array | Uint32Array | Int32Array | { _buf: GPUBuffer }} operand
+ * @param {string} label
+ * @param {boolean} overwritten - whether the kernel writes every element
+ *   before reading any
+ * @returns {GPUBuffer}
+ */
+export function outputBuffer(device, operand, label, overwritten) {
+  if (!ArrayBuffer.isView(operand)) return operand._buf;
+  return overwritten
+    ? createOutputBuffer(device, operand.byteLength, label)
+    : uploadBuffer(device, operand, label, true);
 }
 
 /**
@@ -365,6 +407,27 @@ export function vec4Usable(
  * One field of a shader's `Params` struct, for {@link createParamsBuffer}.
  * @typedef {{ value: number, type: "f32" | "u32" | "i32" }} ParamSpec
  */
+
+/**
+ * A `u32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const u32 = (value) => ({ value, type: "u32" });
+
+/**
+ * An `f32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const f32 = (value) => ({ value, type: "f32" });
+
+/**
+ * An `i32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const i32 = (value) => ({ value, type: "i32" });
 
 /**
  * Packs an array of typed scalar values into a uniform buffer aligned to 16 bytes.

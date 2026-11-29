@@ -187,3 +187,90 @@ test("sgemm edge cases (GPU-resident, column-major)", async (t) => {
     });
   }
 });
+
+// A, B and C are all host arrays or all GpuMatrix: a GPU-resident input needs
+// a GpuMatrix C to write to, and a GpuMatrix C needs A and B on the GPU too.
+test("sgemm refuses mixed host and GPU operands", async (t) => {
+  const host = () => new Float32Array(4);
+  const gpu = () => GpuMatrix.from(new Float32Array(4), 2, 2, 2);
+  const call = (A, B, C) =>
+    sgemm(
+      device,
+      "no-transpose",
+      "no-transpose",
+      2,
+      2,
+      2,
+      1,
+      A,
+      2,
+      B,
+      2,
+      0,
+      C,
+      2,
+    );
+  const outHost = "C must be a GpuMatrix when A or B is a GpuMatrix.";
+  const inHost = "A and B must be GpuMatrix when C is a GpuMatrix.";
+  for (const [label, make, message] of [
+    ["A on the GPU, C on the host", () => [gpu(), host(), host()], outHost],
+    ["B on the GPU, C on the host", () => [host(), gpu(), host()], outHost],
+    ["C on the GPU, A on the host", () => [host(), gpu(), gpu()], inHost],
+    ["C on the GPU, B on the host", () => [gpu(), host(), gpu()], inHost],
+  ])
+    await t.test(label, async () => {
+      const operands = make();
+      try {
+        await assert.rejects(call(...operands), { message });
+      } finally {
+        for (const op of operands) if (op instanceof GpuMatrix) op.destroy();
+      }
+    });
+});
+
+// A GpuMatrix smaller than the call reads is refused, naming the size it needs
+// (as the routine reads it: op(B) = Bᵀ is k×n, so B itself must be n×k).
+test("sgemm refuses a GpuMatrix that's too small", async (t) => {
+  const gpu = (rows, cols) =>
+    GpuMatrix.from(new Float32Array(rows * cols), rows, cols, cols);
+  for (const [label, transB, make, message] of [
+    [
+      "A has 2 rows, m = 3",
+      "no-transpose",
+      () => [gpu(2, 2), gpu(2, 2), gpu(3, 2)],
+      "A is too small: needs at least 3×2 (rows×cols), got 2×2.",
+    ],
+    [
+      "B transposed, 2×2 where n×k = 3×2 is read",
+      "transpose",
+      () => [gpu(2, 2), gpu(2, 2), gpu(2, 3)],
+      "B is too small: needs at least 3×2 (rows×cols), got 2×2.",
+    ],
+  ])
+    await t.test(label, async () => {
+      const [A, B, C] = make();
+      try {
+        await assert.rejects(
+          sgemm(
+            device,
+            "no-transpose",
+            transB,
+            C.rows,
+            C.cols,
+            2,
+            1,
+            A,
+            2,
+            B,
+            2,
+            0,
+            C,
+            C.cols,
+          ),
+          { message },
+        );
+      } finally {
+        for (const op of [A, B, C]) op.destroy();
+      }
+    });
+});
