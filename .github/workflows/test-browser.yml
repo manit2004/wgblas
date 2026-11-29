@@ -4,7 +4,9 @@ name: Browser Tests
 #   - each runner's preinstalled Google Chrome: Chrome's own Dawn, which on
 #     Windows compiles shaders with DXC, as the webgpu npm package's can't;
 #   - Playwright's build of Firefox, on Linux and macOS: Firefox's own wgpu,
-#     not Deno's.
+#     not Deno's;
+#   - Playwright's build of WebKit, on macOS: Safari's engine and its own
+#     WebGPU implementation, on Metal.
 
 on:
   pull_request:
@@ -84,3 +86,39 @@ jobs:
       # why, if there is none.
       - name: Test suite
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node tests/browser/run.mjs
+
+  webkit:
+    name: WebKit (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      # macOS only: WebKit's Linux ports (WebKitGTK and WPE, what Playwright
+      # builds there) don't offer WebGPU, and Playwright has no WebKit for
+      # Windows. On macOS it is Safari's engine, with WebGPU on Metal (the
+      # runner's paravirtual GPU, as for Dawn and wgpu on macOS).
+      matrix:
+        os: [macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Non-blocking until a run shows the suite passes in WebKit.
+    continue-on-error: true
+    env:
+      WGBLAS_BROWSER: webkit
+      # A visible window, as Firefox needs one for WebGPU; macOS runners have
+      # a display, so no virtual one is needed.
+      WGBLAS_BROWSER_HEADED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # Playwright drives its own WebKit build, the one matching
+      # playwright-core's version, not the runner's Safari.
+      - name: Install Playwright's WebKit
+        run: npx playwright-core install webkit
+
+      # Prints the browser and its WebGPU adapter, then fails at once, saying
+      # why, if there is none.
+      - name: Test suite
+        run: node tests/browser/run.mjs
