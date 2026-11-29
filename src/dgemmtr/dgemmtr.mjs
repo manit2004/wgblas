@@ -1,5 +1,6 @@
 import {
   uploadBuffer,
+  createStorageBuffer,
   createParamsBuffer,
   stageReadback,
   destroyBuffers,
@@ -188,6 +189,13 @@ export async function dgemmtr(
   // as it is — no GPU round trip, which would also round full-precision doubles.
   if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
 
+  // alpha = 0: C := beta*C on the triangle, and A and B are never read — the
+  // kernel runs with k = 0 (no multiply; it already zeroes the product term),
+  // and host arrays are neither split nor uploaded: one placeholder stands
+  // in for all four halves.
+  const skipAB = alpha === 0;
+  const kRun = skipAB ? 0 : k;
+
   const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   const pipeline = await getPipeline(
     device,
@@ -195,6 +203,7 @@ export async function dgemmtr(
     "main",
   );
 
+  let unread = null;
   let AHiBuffer = null;
   let ALoBuffer = null;
   let BHiBuffer = null;
@@ -206,21 +215,26 @@ export async function dgemmtr(
   let readLoBuffer = null;
 
   try {
-    if (AIsGpu) {
-      AHiBuffer = A._buf;
-      ALoBuffer = A._loBuf;
+    if (skipAB && !AIsGpu) {
+      unread = createStorageBuffer(device, 16, "dgemmtr-unread");
+      AHiBuffer = ALoBuffer = BHiBuffer = BLoBuffer = unread;
     } else {
-      const ASplit = splitDoubleDouble(A);
-      AHiBuffer = uploadBuffer(device, ASplit.hi, "dgemmtr-AHi", false);
-      ALoBuffer = uploadBuffer(device, ASplit.lo, "dgemmtr-ALo", false);
-    }
-    if (BIsGpu) {
-      BHiBuffer = B._buf;
-      BLoBuffer = B._loBuf;
-    } else {
-      const BSplit = splitDoubleDouble(B);
-      BHiBuffer = uploadBuffer(device, BSplit.hi, "dgemmtr-BHi", false);
-      BLoBuffer = uploadBuffer(device, BSplit.lo, "dgemmtr-BLo", false);
+      if (AIsGpu) {
+        AHiBuffer = A._buf;
+        ALoBuffer = A._loBuf;
+      } else {
+        const ASplit = splitDoubleDouble(A);
+        AHiBuffer = uploadBuffer(device, ASplit.hi, "dgemmtr-AHi", false);
+        ALoBuffer = uploadBuffer(device, ASplit.lo, "dgemmtr-ALo", false);
+      }
+      if (BIsGpu) {
+        BHiBuffer = B._buf;
+        BLoBuffer = B._loBuf;
+      } else {
+        const BSplit = splitDoubleDouble(B);
+        BHiBuffer = uploadBuffer(device, BSplit.hi, "dgemmtr-BHi", false);
+        BLoBuffer = uploadBuffer(device, BSplit.lo, "dgemmtr-BLo", false);
+      }
     }
     if (CIsGpu) {
       CHiBuffer = C._buf;
@@ -237,8 +251,9 @@ export async function dgemmtr(
     // the vec4 path touches in Hi also exists in Lo.
     const aNot = transA === "no-transpose";
     const bNot = transB === "no-transpose";
-    const useVecA = aNot && vec4Usable(AHiBuffer, lda, m, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
-    const useVecB = vec4Usable(BHiBuffer, ldb, bNot ? k : n, bNot ? n : k);
+    const useVecA = !skipAB && aNot && vec4Usable(AHiBuffer, lda, m, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
+    const useVecB =
+      !skipAB && vec4Usable(BHiBuffer, ldb, bNot ? k : n, bNot ? n : k);
 
     const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
       new Float64Array([alpha]),
@@ -252,7 +267,7 @@ export async function dgemmtr(
       [
         { value: m, type: "u32" },
         { value: n, type: "u32" },
-        { value: k, type: "u32" },
+        { value: kRun, type: "u32" },
         { value: alphaHi[0], type: "f32" },
         { value: alphaLo[0], type: "f32" },
         { value: betaHi[0], type: "f32" },
@@ -315,10 +330,13 @@ export async function dgemmtr(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
-    if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
-    if (!BIsGpu && BHiBuffer) destroyBuffers(BHiBuffer);
-    if (!BIsGpu && BLoBuffer) destroyBuffers(BLoBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
+      if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
+      if (!BIsGpu && BHiBuffer) destroyBuffers(BHiBuffer);
+      if (!BIsGpu && BLoBuffer) destroyBuffers(BLoBuffer);
+    }
     if (!CIsGpu && CHiBuffer) destroyBuffers(CHiBuffer);
     if (!CIsGpu && CLoBuffer) destroyBuffers(CLoBuffer);
     if (paramsBuffer) destroyBuffers(paramsBuffer);

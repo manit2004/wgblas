@@ -45,8 +45,11 @@
  * ## `docs/runner.js`
  *
  * Loaded by TypeDoc as a custom JS file on every docs page (`customJs` in
- * `typedoc.json`). It scans the page for two kinds of code blocks and turns
- * each into a live, editable, runnable example — no leaving the page:
+ * `typedoc.json`, served as `assets/custom.js` with `<script defer>`, so one
+ * pass after the page is parsed finds everything). It turns two kinds of
+ * code blocks into live, editable, runnable examples — no leaving the page —
+ * and mounts the benchmark viewer (`bench.js`) and the browser test runner
+ * (`browser-tests/`) on the pages with their placeholders:
  *
  * - **Code blocks containing `import`** — edited and run against the real
  *   `wgblas` bundle, with console output captured below the block.
@@ -76,7 +79,8 @@
  *      into one `const { a, b } = window.wgblas;` at the top. Only named
  *      imports (`import { … }`) are handled — default and namespace imports
  *      are left as-is and will fail to run.
- *    - Wraps the result in an `async` IIFE and runs it via `eval`, capturing
+ *    - Runs the result as the body of an `async` function (so top-level
+ *      `await` works, and the code sees only globals), capturing
  *      `console.log`/`warn`/`error`/`table` output (typed arrays and tables
  *      formatted for readability) into a panel below the block; a thrown
  *      error shows there as `❌ <message>`.
@@ -91,11 +95,11 @@
  *
  * ### Why `window.wgblas`
  *
- * ES module `import` statements cannot be evaluated at runtime via `eval`
- * because they are static declarations resolved at parse time. The transform
- * replaces them with destructuring assignments against `window.wgblas`, which
- * is the global the IIFE bundle registers on load. This gives eval-able code
- * that still reads like normal module imports in the source.
+ * ES module `import` statements can't run outside a module: they're static
+ * declarations, resolved before the code runs. The transform replaces them
+ * with destructuring assignments against `window.wgblas`, the global the
+ * IIFE bundle registers on load. That gives code that can run in a function
+ * body while the source still reads like normal module imports.
  *
  * @module assets
  */

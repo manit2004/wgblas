@@ -1,5 +1,6 @@
 import {
   uploadBuffer,
+  createStorageBuffer,
   createParamsBuffer,
   stageReadback,
   destroyBuffers,
@@ -13,13 +14,8 @@ import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
-import {
-  BM_SMALL,
-  BN_SMALL,
-  BM_LARGE,
-  BN_LARGE,
-  LARGE_TILE_WORKGROUP_THRESHOLD,
-} from "../util/constants.mjs";
+import { prefersLargeTile } from "../util/tiles.mjs";
+import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // ssyr2k: C := uplo(alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C). No
@@ -172,11 +168,24 @@ export async function ssyr2k(
     };
   }
 
+  // Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C
+  // as it is — no GPU work at all.
+  if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
+
+  // alpha = 0: C := beta*C on the triangle, and A and B are never read — the
+  // first pass runs with k = 0 (no multiply; the kernel already zeroes the
+  // product term), the second, which would add exactly 0, doesn't run, and
+  // host arrays aren't uploaded: one small placeholder stands in for both.
+  const skipAB = alpha === 0;
+  const kRun = skipAB ? 0 : k;
+
   // Runs on sgemm's kernels with their triangle mask, like sgemmtr: tiles
   // outside the triangle are skipped and operands get vec4 loads. m=n=n here (square C).
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(n / BM_LARGE);
-  const useLargeTile = largeWgX * largeWgY >= LARGE_TILE_WORKGROUP_THRESHOLD;
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
+  const useLargeTile = await prefersLargeTile(device, n, n);
   const pipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",
@@ -201,8 +210,14 @@ export async function ssyr2k(
         ),
       };
 
-  const ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "ssyr2k-A", false);
-  const BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "ssyr2k-B", false);
+  const unread =
+    skipAB && !AIsGpu ? createStorageBuffer(device, 16, "ssyr2k-unread") : null;
+  const ABuffer = AIsGpu
+    ? A._buf
+    : (unread ?? uploadBuffer(device, A, "ssyr2k-A", false));
+  const BBuffer = BIsGpu
+    ? B._buf
+    : (unread ?? uploadBuffer(device, B, "ssyr2k-B", false));
   const CBuffer = CIsGpu ? C._buf : uploadBuffer(device, C, "ssyr2k-C", true);
   let paramsBuffer1 = null,
     paramsBuffer2 = null;
@@ -216,8 +231,8 @@ export async function ssyr2k(
       const xNot = p.transX === "no-transpose";
       const yNot = p.transY === "no-transpose";
       return [
-        vec4Usable(p.X, p.ldX, xNot ? n : k, xNot ? k : n),
-        vec4Usable(p.Y, p.ldY, yNot ? k : n, yNot ? n : k),
+        !skipAB && vec4Usable(p.X, p.ldX, xNot ? n : k, xNot ? k : n),
+        !skipAB && vec4Usable(p.Y, p.ldY, yNot ? k : n, yNot ? n : k),
       ];
     };
     const makeParams = (p, betaVal) =>
@@ -226,7 +241,7 @@ export async function ssyr2k(
         [
           { value: n, type: "u32" },
           { value: n, type: "u32" },
-          { value: k, type: "u32" },
+          { value: kRun, type: "u32" },
           { value: alpha, type: "f32" },
           { value: betaVal, type: "f32" },
           { value: p.ldX, type: "u32" },
@@ -245,7 +260,7 @@ export async function ssyr2k(
         "ssyr2k-params",
       );
     paramsBuffer1 = makeParams(pass1, beta);
-    paramsBuffer2 = makeParams(pass2, 1.0);
+    if (!skipAB) paramsBuffer2 = makeParams(pass2, 1.0);
 
     const bindGroup1 = createBindGroup(device, pipeline.getBindGroupLayout(0), [
       pass1.X,
@@ -255,24 +270,34 @@ export async function ssyr2k(
       CBuffer,
       paramsBuffer1,
     ]);
-    const bindGroup2 = createBindGroup(device, pipeline.getBindGroupLayout(0), [
-      pass2.X,
-      vec4ViewBinding(device, pass2.X),
-      pass2.Y,
-      vec4ViewBinding(device, pass2.Y),
-      CBuffer,
-      paramsBuffer2,
-    ]);
+    const bindGroup2 = skipAB
+      ? null
+      : createBindGroup(device, pipeline.getBindGroupLayout(0), [
+          pass2.X,
+          vec4ViewBinding(device, pass2.X),
+          pass2.Y,
+          vec4ViewBinding(device, pass2.Y),
+          CBuffer,
+          paramsBuffer2,
+        ]);
 
     const { commandEncoder, querySet } = beginTimedEncoder(device);
+    // The timestamps bracket both passes — or the first alone at alpha = 0.
     const desc1 = querySet
-      ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
+      ? {
+          timestampWrites: {
+            querySet,
+            beginningOfPassWriteIndex: 0,
+            ...(skipAB && { endOfPassWriteIndex: 1 }),
+          },
+        }
       : undefined;
     const desc2 = querySet
       ? { timestampWrites: { querySet, endOfPassWriteIndex: 1 } }
       : undefined;
     encodePass(commandEncoder, pipeline, bindGroup1, wgCount, desc1);
-    encodePass(commandEncoder, pipeline, bindGroup2, wgCount, desc2);
+    if (!skipAB)
+      encodePass(commandEncoder, pipeline, bindGroup2, wgCount, desc2);
 
     const ts = resolveTimestamp(device, commandEncoder, querySet);
     const readBuffer = CIsGpu
@@ -292,8 +317,11 @@ export async function ssyr2k(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu) destroyBuffers(ABuffer);
-    if (!BIsGpu) destroyBuffers(BBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu) destroyBuffers(ABuffer);
+      if (!BIsGpu) destroyBuffers(BBuffer);
+    }
     if (!CIsGpu) destroyBuffers(CBuffer);
     if (paramsBuffer1) destroyBuffers(paramsBuffer1);
     if (paramsBuffer2) destroyBuffers(paramsBuffer2);

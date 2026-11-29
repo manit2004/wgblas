@@ -15,6 +15,7 @@ import { getPipeline } from "../util/pipeline.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { splitDoubleDouble, mergeDoubleDoubleExact } from "../util/f64.mjs";
+import { betaScalePassF64 } from "../util/scale.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 const TILE_KERNEL_MIN_N = 256;
@@ -114,6 +115,8 @@ export async function dsymv(
   // Reference BLAS quick return (alpha = 0, beta = 1 leaves y as it is): no GPU
   // round trip, which would also round full-precision doubles.
   if (alpha === 0 && beta === 1) return yIsGpu ? {} : { y };
+  // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
+  const scaleOnly = alpha === 0;
 
   const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   // From TILE_KERNEL_MIN_N up, two passes: tiled partial sums over the
@@ -124,20 +127,23 @@ export async function dsymv(
   // pass (measured on a GTX 1650: n=128 0.0107 vs 0.013 ms; n=256 0.033 vs
   // 0.026 ms).
   const useTiles = n >= TILE_KERNEL_MIN_N;
-  const pipeline = useTiles
-    ? await getPipeline(
-        device,
-        [...f64Deps, "f64/utils/batch", "dsymv_tile"],
-        "dsymv_tile_main",
-      )
-    : await getPipeline(device, [...f64Deps, "dsymv"], "dsymv_main");
-  const reducePipeline = useTiles
-    ? await getPipeline(
-        device,
-        [...f64Deps, "reduce_partials_f64"],
-        "reduce_partials_f64",
-      )
-    : null;
+  const pipeline = scaleOnly
+    ? null
+    : useTiles
+      ? await getPipeline(
+          device,
+          [...f64Deps, "f64/utils/batch", "dsymv_tile"],
+          "dsymv_tile_main",
+        )
+      : await getPipeline(device, [...f64Deps, "dsymv"], "dsymv_main");
+  const reducePipeline =
+    !scaleOnly && useTiles
+      ? await getPipeline(
+          device,
+          [...f64Deps, "reduce_partials_f64"],
+          "reduce_partials_f64",
+        )
+      : null;
   const numBlocks = Math.ceil(n / SSYMV_TILE);
 
   const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
@@ -159,23 +165,26 @@ export async function dsymv(
   let reduceParams = null;
   let readHiBuffer = null;
   let readLoBuffer = null;
+  let scale = null;
 
   try {
-    if (AIsGpu) {
-      AHiBuffer = A._buf;
-      ALoBuffer = A._loBuf;
-    } else {
-      const ASplit = splitDoubleDouble(A);
-      AHiBuffer = uploadBuffer(device, ASplit.hi, "dsymv-AHi", false);
-      ALoBuffer = uploadBuffer(device, ASplit.lo, "dsymv-ALo", false);
-    }
-    if (xIsGpu) {
-      xHiBuffer = x._buf;
-      xLoBuffer = x._loBuf;
-    } else {
-      const xSplit = splitDoubleDouble(x);
-      xHiBuffer = uploadBuffer(device, xSplit.hi, "dsymv-xHi", false);
-      xLoBuffer = uploadBuffer(device, xSplit.lo, "dsymv-xLo", false);
+    if (!scaleOnly) {
+      if (AIsGpu) {
+        AHiBuffer = A._buf;
+        ALoBuffer = A._loBuf;
+      } else {
+        const ASplit = splitDoubleDouble(A);
+        AHiBuffer = uploadBuffer(device, ASplit.hi, "dsymv-AHi", false);
+        ALoBuffer = uploadBuffer(device, ASplit.lo, "dsymv-ALo", false);
+      }
+      if (xIsGpu) {
+        xHiBuffer = x._buf;
+        xLoBuffer = x._loBuf;
+      } else {
+        const xSplit = splitDoubleDouble(x);
+        xHiBuffer = uploadBuffer(device, xSplit.hi, "dsymv-xHi", false);
+        xLoBuffer = uploadBuffer(device, xSplit.lo, "dsymv-xLo", false);
+      }
     }
     if (yIsGpu) {
       yHiBuffer = y._buf;
@@ -186,7 +195,19 @@ export async function dsymv(
       yLoBuffer = uploadBuffer(device, ySplit.lo, "dsymv-yLo", true);
     }
     let passes;
-    if (!useTiles) {
+    if (scaleOnly) {
+      scale = await betaScalePassF64(
+        device,
+        yHiBuffer,
+        yLoBuffer,
+        n,
+        incy,
+        betaHi[0],
+        betaLo[0],
+        "dsymv-scale",
+      );
+      passes = [scale.pass];
+    } else if (!useTiles) {
       paramsBuffer = createParamsBuffer(
         device,
         [
@@ -332,5 +353,6 @@ export async function dsymv(
     if (reduceParams) destroyBuffers(reduceParams);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
     if (readLoBuffer) destroyBuffers(readLoBuffer);
+    if (scale) destroyBuffers(...scale.buffers);
   }
 }

@@ -554,42 +554,48 @@ test("dgemv alpha = 0 reads neither A nor x (regression)", async (t) => {
   for (const trans of ["no-transpose", "transpose"])
     for (const n of [7, 300])
       for (const beta of [0, 0.5])
-        await t.test(`${trans} n=${n} beta=${beta}`, async () => {
-          const a = {
-            trans,
-            m: n,
-            n,
-            alpha: 0,
-            A: withValues(randomFloat64Array(n * n, -1, 1, 1), {
-              [at(n, 1, 2)]: NaN,
-              [at(n, 3, 4)]: Infinity,
-            }),
-            lda: n,
-            x: withValues(randomFloat64Array(n, -1, 1, 2), { 5: -Infinity }),
-            incx: 1,
-            beta,
-            y: withValues(
-              randomFloat64Array(n, -1, 1, 3),
-              beta === 0 ? { 0: NaN } : {},
-            ),
-            incy: 1,
-          };
-          const got = await dgemv(
-            device,
-            a.trans,
-            a.m,
-            a.n,
-            a.alpha,
-            a.A,
-            a.lda,
-            a.x,
-            a.incx,
-            a.beta,
-            a.y,
-            a.incy,
+        for (const incy of [1, 3])
+          await t.test(
+            `${trans} n=${n} beta=${beta} incy=${incy}`,
+            async () => {
+              const a = {
+                trans,
+                m: n,
+                n,
+                alpha: 0,
+                A: withValues(randomFloat64Array(n * n, -1, 1, 1), {
+                  [at(n, 1, 2)]: NaN,
+                  [at(n, 3, 4)]: Infinity,
+                }),
+                lda: n,
+                x: withValues(randomFloat64Array(n, -1, 1, 2), {
+                  5: -Infinity,
+                }),
+                incx: 1,
+                beta,
+                y: withValues(
+                  randomFloat64Array((n - 1) * incy + 1, -1, 1, 3),
+                  beta === 0 ? { 0: NaN } : {},
+                ),
+                incy,
+              };
+              const got = await dgemv(
+                device,
+                a.trans,
+                a.m,
+                a.n,
+                a.alpha,
+                a.A,
+                a.lda,
+                a.x,
+                a.incx,
+                a.beta,
+                a.y,
+                a.incy,
+              );
+              assertIeeeMatch(got.y, stdlibReference(a).y, "y", 1e-9);
+            },
           );
-          assertIeeeMatch(got.y, stdlibReference(a).y, "y", 1e-9);
-        });
 });
 
 // Reference BLAS (and stdlib) forms a transposed product — A^T x row-major,

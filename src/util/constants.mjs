@@ -30,7 +30,9 @@ export const BN_LARGE = 64;
 /**
  * The large tile only pays for its bigger workgroups once the problem needs at
  * least a 6x6 grid of them; below that the small tile wins. JS-only (no shader
- * counterpart) — it selects *which* shader runs.
+ * counterpart) — it selects *which* shader runs, through `prefersLargeTile`
+ * (util/tiles.mjs), which also keeps the small tile on any device where the
+ * large one measured slower.
  */
 export const LARGE_TILE_WORKGROUP_THRESHOLD = 36;
 

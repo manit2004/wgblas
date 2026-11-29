@@ -1,5 +1,6 @@
 import {
   uploadBuffer,
+  createStorageBuffer,
   createParamsBuffer,
   stageReadback,
   destroyBuffers,
@@ -173,6 +174,14 @@ export async function dsyr2k(
   // as it is — no GPU round trip, which would also round full-precision doubles.
   if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
 
+  // alpha = 0: C := beta*C on the triangle, and A and B are never read — the
+  // first pass runs with k = 0 (no multiply; the kernel already zeroes the
+  // product term), the second, which would add exactly 0, doesn't run, and
+  // host arrays are neither split nor uploaded: one placeholder stands in
+  // for all four halves.
+  const skipAB = alpha === 0;
+  const kRun = skipAB ? 0 : k;
+
   const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   const pipeline = await getPipeline(
     device,
@@ -190,27 +199,33 @@ export async function dsyr2k(
   let BLoBuffer = null;
   let CHiBuffer = null;
   let CLoBuffer = null;
+  let unread = null;
   let paramsBuffer1 = null;
   let paramsBuffer2 = null;
   let readHiBuffer = null;
   let readLoBuffer = null;
 
   try {
-    if (AIsGpu) {
-      AHiBuffer = A._buf;
-      ALoBuffer = A._loBuf;
+    if (skipAB && !AIsGpu) {
+      unread = createStorageBuffer(device, 16, "dsyr2k-unread");
+      AHiBuffer = ALoBuffer = BHiBuffer = BLoBuffer = unread;
     } else {
-      const ASplit = splitDoubleDouble(A);
-      AHiBuffer = uploadBuffer(device, ASplit.hi, "dsyr2k-AHi", false);
-      ALoBuffer = uploadBuffer(device, ASplit.lo, "dsyr2k-ALo", false);
-    }
-    if (BIsGpu) {
-      BHiBuffer = B._buf;
-      BLoBuffer = B._loBuf;
-    } else {
-      const BSplit = splitDoubleDouble(B);
-      BHiBuffer = uploadBuffer(device, BSplit.hi, "dsyr2k-BHi", false);
-      BLoBuffer = uploadBuffer(device, BSplit.lo, "dsyr2k-BLo", false);
+      if (AIsGpu) {
+        AHiBuffer = A._buf;
+        ALoBuffer = A._loBuf;
+      } else {
+        const ASplit = splitDoubleDouble(A);
+        AHiBuffer = uploadBuffer(device, ASplit.hi, "dsyr2k-AHi", false);
+        ALoBuffer = uploadBuffer(device, ASplit.lo, "dsyr2k-ALo", false);
+      }
+      if (BIsGpu) {
+        BHiBuffer = B._buf;
+        BLoBuffer = B._loBuf;
+      } else {
+        const BSplit = splitDoubleDouble(B);
+        BHiBuffer = uploadBuffer(device, BSplit.hi, "dsyr2k-BHi", false);
+        BLoBuffer = uploadBuffer(device, BSplit.lo, "dsyr2k-BLo", false);
+      }
     }
     if (CIsGpu) {
       CHiBuffer = C._buf;
@@ -235,8 +250,9 @@ export async function dsyr2k(
     const makeParams = (p, betaVal, label) => {
       const xNot = p.transX === "no-transpose";
       const yNot = p.transY === "no-transpose";
-      const useVecX = xNot && vec4Usable(p.X.hi, p.X.ld, n, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
-      const useVecY = vec4Usable(p.Y.hi, p.Y.ld, yNot ? k : n, yNot ? n : k);
+      const useVecX = !skipAB && xNot && vec4Usable(p.X.hi, p.X.ld, n, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
+      const useVecY =
+        !skipAB && vec4Usable(p.Y.hi, p.Y.ld, yNot ? k : n, yNot ? n : k);
       const { hi: betaHi, lo: betaLo } = splitDoubleDouble(
         new Float64Array([betaVal]),
       );
@@ -245,7 +261,7 @@ export async function dsyr2k(
         [
           { value: n, type: "u32" }, // gemmtr's m
           { value: n, type: "u32" }, // gemmtr's n
-          { value: k, type: "u32" },
+          { value: kRun, type: "u32" },
           { value: alphaHi[0], type: "f32" },
           { value: alphaLo[0], type: "f32" },
           { value: betaHi[0], type: "f32" },
@@ -263,7 +279,7 @@ export async function dsyr2k(
       );
     };
     paramsBuffer1 = makeParams(pass1, beta, "dsyr2k-params1");
-    paramsBuffer2 = makeParams(pass2, 1.0, "dsyr2k-params2");
+    if (!skipAB) paramsBuffer2 = makeParams(pass2, 1.0, "dsyr2k-params2");
 
     const makeBindGroup = (p, paramsBuffer) =>
       createBindGroup(device, pipeline.getBindGroupLayout(0), [
@@ -278,19 +294,28 @@ export async function dsyr2k(
         paramsBuffer,
       ]);
     const bindGroup1 = makeBindGroup(pass1, paramsBuffer1);
-    const bindGroup2 = makeBindGroup(pass2, paramsBuffer2);
+    const bindGroup2 = skipAB ? null : makeBindGroup(pass2, paramsBuffer2);
 
     // Both passes on one encoder; the timestamp brackets them (begin on pass
     // 1, end on pass 2), as in ssyr2k.
     const { commandEncoder, querySet } = beginTimedEncoder(device);
+    // At alpha = 0 the first pass is the only one, and the timestamps
+    // bracket it alone.
     const desc1 = querySet
-      ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
+      ? {
+          timestampWrites: {
+            querySet,
+            beginningOfPassWriteIndex: 0,
+            ...(skipAB && { endOfPassWriteIndex: 1 }),
+          },
+        }
       : undefined;
     const desc2 = querySet
       ? { timestampWrites: { querySet, endOfPassWriteIndex: 1 } }
       : undefined;
     encodePass(commandEncoder, pipeline, bindGroup1, wgCount, desc1);
-    encodePass(commandEncoder, pipeline, bindGroup2, wgCount, desc2);
+    if (!skipAB)
+      encodePass(commandEncoder, pipeline, bindGroup2, wgCount, desc2);
 
     const ts = resolveTimestamp(device, commandEncoder, querySet);
     readHiBuffer = CIsGpu
@@ -317,10 +342,13 @@ export async function dsyr2k(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
-    if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
-    if (!BIsGpu && BHiBuffer) destroyBuffers(BHiBuffer);
-    if (!BIsGpu && BLoBuffer) destroyBuffers(BLoBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
+      if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
+      if (!BIsGpu && BHiBuffer) destroyBuffers(BHiBuffer);
+      if (!BIsGpu && BLoBuffer) destroyBuffers(BLoBuffer);
+    }
     if (!CIsGpu && CHiBuffer) destroyBuffers(CHiBuffer);
     if (!CIsGpu && CLoBuffer) destroyBuffers(CLoBuffer);
     if (paramsBuffer1) destroyBuffers(paramsBuffer1);

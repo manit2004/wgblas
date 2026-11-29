@@ -9,7 +9,9 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * A, B, C are row-major or column-major (see `layout`) — backed by one of
  * two shared-memory-tiled, register-blocked kernels chosen by shape:
  * `sgemm_small.wgsl` (BM=BN=32) below a 6x6 workgroup grid, `sgemm_large.wgsl`
- * (BM=BN=64) above it.
+ * (BM=BN=64) above it — on GPUs where it's the faster of the two. Each
+ * device times both once, on first use: the large tile's per-thread
+ * registers can spill (13× slower on an Intel Iris Xe).
  *
  * {@includeCode ../../examples/sgemm/sgemm.js}
  *

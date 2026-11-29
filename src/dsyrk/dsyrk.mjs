@@ -141,6 +141,13 @@ export async function dsyrk(
   // as it is — no GPU round trip, which would also round full-precision doubles.
   if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
 
+  // alpha = 0: C := beta*C on the triangle, and A is never read — the kernel
+  // runs with k = 0 (no multiply; it already zeroes the product term), and
+  // neither A's split nor its copy for B is made: one placeholder stands in
+  // for all four halves.
+  const skipA = alpha === 0;
+  const kRun = skipA ? 0 : k;
+
   const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   const pipeline = await getPipeline(
     device,
@@ -148,6 +155,7 @@ export async function dsyrk(
     "main",
   );
 
+  let unread = null;
   let AHiBuffer = null;
   let ALoBuffer = null;
   let BHiBuffer = null;
@@ -162,7 +170,10 @@ export async function dsyrk(
     // B := A, but as genuinely separate buffers (as in ssyrk) — the split is
     // uploaded twice for Float64Array, GPU-copied (see below) for GpuMatrix,
     // since the caller owns A's buffers.
-    if (AIsGpu) {
+    if (skipA) {
+      unread = createStorageBuffer(device, 16, "dsyrk-unread");
+      AHiBuffer = ALoBuffer = BHiBuffer = BLoBuffer = unread;
+    } else if (AIsGpu) {
       AHiBuffer = A._buf;
       ALoBuffer = A._loBuf;
       BHiBuffer = createStorageBuffer(
@@ -197,8 +208,9 @@ export async function dsyrk(
     // checked against the Hi buffers (the only ones with vec4 views).
     const aNot = transA === "no-transpose";
     const bNot = transB === "no-transpose";
-    const useVecA = aNot && vec4Usable(AHiBuffer, lda, n, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
-    const useVecB = vec4Usable(BHiBuffer, lda, bNot ? k : n, bNot ? n : k);
+    const useVecA = !skipA && aNot && vec4Usable(AHiBuffer, lda, n, k); // transposed-A vec stores bank-conflict smem — measured slower than scalar for sgemm
+    const useVecB =
+      !skipA && vec4Usable(BHiBuffer, lda, bNot ? k : n, bNot ? n : k);
 
     const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
       new Float64Array([alpha]),
@@ -212,7 +224,7 @@ export async function dsyrk(
       [
         { value: n, type: "u32" }, // gemmtr's m
         { value: n, type: "u32" }, // gemmtr's n
-        { value: k, type: "u32" },
+        { value: kRun, type: "u32" },
         { value: alphaHi[0], type: "f32" },
         { value: alphaLo[0], type: "f32" },
         { value: betaHi[0], type: "f32" },
@@ -249,7 +261,7 @@ export async function dsyrk(
     // on the same command encoder, strictly before the compute pass reads B.
     const { commandEncoder, querySet, passDescriptor } =
       beginTimedEncoder(device);
-    if (AIsGpu) {
+    if (AIsGpu && !unread) {
       commandEncoder.copyBufferToBuffer(
         AHiBuffer,
         0,
@@ -291,11 +303,14 @@ export async function dsyrk(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
-    if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
-    // B is always our own, never the caller's.
-    if (BHiBuffer) destroyBuffers(BHiBuffer);
-    if (BLoBuffer) destroyBuffers(BLoBuffer);
+    if (unread) destroyBuffers(unread);
+    else {
+      if (!AIsGpu && AHiBuffer) destroyBuffers(AHiBuffer);
+      if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
+      // B is always our own, never the caller's.
+      if (BHiBuffer) destroyBuffers(BHiBuffer);
+      if (BLoBuffer) destroyBuffers(BLoBuffer);
+    }
     if (!CIsGpu && CHiBuffer) destroyBuffers(CHiBuffer);
     if (!CIsGpu && CLoBuffer) destroyBuffers(CLoBuffer);
     if (paramsBuffer) destroyBuffers(paramsBuffer);

@@ -11,6 +11,7 @@ import { extractResult } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
+import { betaScalePass } from "../util/scale.mjs";
 import { WGS, SPLITK_CHUNK_ROWS } from "../util/constants.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
@@ -111,12 +112,19 @@ export async function sgemv(
       "y does not have enough elements for the given dimensions and incy.",
     );
 
+  // Reference BLAS quick return (alpha = 0, beta = 1 leaves y as it is).
+  if (alpha === 0 && beta === 1) return yIsGpu ? {} : { y };
+  // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
+  const scaleOnly = alpha === 0;
+
   const shaderName = isNoTrans ? "sgemv_n" : "sgemv_t";
-  const pipeline = await getPipeline(device, shaderName);
+  const pipeline = scaleOnly ? null : await getPipeline(device, shaderName);
   // Transpose: rows split into chunks for memory parallelism (sgemv_t.wgsl).
   const numChunks = isNoTrans ? 1 : Math.ceil(m / SPLITK_CHUNK_ROWS);
   const reducePipeline =
-    numChunks > 1 ? await getPipeline(device, "reduce_partials") : null;
+    !scaleOnly && numChunks > 1
+      ? await getPipeline(device, "reduce_partials")
+      : null;
 
   let ABuffer = null;
   let xBuffer = null;
@@ -124,13 +132,26 @@ export async function sgemv(
   let paramsBuffer = null;
   let partialBuffer = null;
   let reduceParams = null;
+  let scale = null;
 
   try {
-    ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "sgemv-A", false);
-    xBuffer = xIsGpu ? x._buf : uploadBuffer(device, x, "sgemv-x", false);
     yBuffer = yIsGpu ? y._buf : uploadBuffer(device, y, "sgemv-y", true);
+    if (!scaleOnly) {
+      ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "sgemv-A", false);
+      xBuffer = xIsGpu ? x._buf : uploadBuffer(device, x, "sgemv-x", false);
+    }
     let passes;
-    if (isNoTrans) {
+    if (scaleOnly) {
+      scale = await betaScalePass(
+        device,
+        yBuffer,
+        yLen,
+        incy,
+        beta,
+        "sgemv-scale",
+      );
+      passes = [scale.pass];
+    } else if (isNoTrans) {
       paramsBuffer = createParamsBuffer(
         device,
         [
@@ -250,5 +271,6 @@ export async function sgemv(
     if (paramsBuffer) destroyBuffers(paramsBuffer);
     if (partialBuffer) destroyBuffers(partialBuffer);
     if (reduceParams) destroyBuffers(reduceParams);
+    if (scale) destroyBuffers(...scale.buffers);
   }
 }

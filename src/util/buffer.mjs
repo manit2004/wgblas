@@ -77,6 +77,48 @@ export function uploadBuffer(
 }
 
 /**
+ * Whether an output array holds nothing but its matrix: no stride padding
+ * (`ld` equals the stored inner dimension) and nothing past the last stride.
+ * With BLAS's `beta = 0` such an output is write-only — the kernel writes
+ * every element and reads none — so it needn't be uploaded
+ * ({@link createOutputBuffer}). Padding or trailing elements must come back
+ * as they were, so an output with either still goes through `uploadBuffer`.
+ * @param {number} length - the array's element count
+ * @param {number} outer - stored rows (row-major) or columns (column-major)
+ * @param {number} inner - stored columns (row-major) or rows (column-major)
+ * @param {number} ld - leading dimension
+ * @returns {boolean}
+ */
+export function holdsOnlyMatrix(length, outer, inner, ld) {
+  return ld === inner && length === outer * inner;
+}
+
+/**
+ * Creates the GPU buffer for an output whose every element the kernel will
+ * write before anything reads one (see {@link holdsOnlyMatrix}): the usage
+ * `uploadBuffer(…, readback = true)` gives, but nothing uploaded — WebGPU
+ * zero-initializes it. At n = 2048, skipping sgemm's C upload took a
+ * host-array call from 58 to 45 ms: `writeBuffer` costs ~9 ms of CPU time
+ * per 16 MB in Node.
+ * @param {GPUDevice} device
+ * @param {number} byteSize
+ * @param {string} [label]
+ * @returns {GPUBuffer}
+ * @throws {Error} if `byteSize` exceeds the device's `maxStorageBufferBindingSize`
+ */
+export function createOutputBuffer(device, byteSize, label = "blas-output") {
+  requireStorageSize(device, byteSize, label);
+  return device.createBuffer({
+    label,
+    size: byteSize,
+    usage:
+      GPUBufferUsage.STORAGE |
+      GPUBufferUsage.COPY_DST |
+      GPUBufferUsage.COPY_SRC,
+  });
+}
+
+/**
  * Creates an uninitialised GPU storage buffer. Used for intermediate buffers
  * that are written by a shader before being read.
  * @param {GPUDevice} device

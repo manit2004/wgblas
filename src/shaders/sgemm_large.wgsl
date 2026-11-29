@@ -6,6 +6,10 @@
 // single-tier baseline at n=512, +84% at n=1024. But BM=64 loses to BM=32
 // below a 6x6=36 workgroup grid (not enough workgroups to fill the GPU at
 // that tile size), hence the two-tier split rather than one global config.
+// Its TM×TN = 32 accumulators per thread can overflow a GPU's registers (an
+// Intel Iris Xe under Mesa ANV: 296 spills, 1,011 fills, ~13× slower than
+// sgemm_small), so each device times both kernels once and uses this one
+// only where it's faster (util/tiles.mjs).
 //
 // A and B are bound twice — scalar array<f32> and array<vec4<f32>> views of
 // the same GPUBuffer (see vec4ViewBinding) — so each tile load can issue
