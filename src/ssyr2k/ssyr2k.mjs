@@ -1,7 +1,9 @@
 import {
-  uploadBuffer,
+  operandBuffer,
   createStorageBuffer,
   createParamsBuffer,
+  u32,
+  f32,
   stageReadback,
   destroyBuffers,
   vec4ViewBinding,
@@ -17,6 +19,18 @@ import { requireWorkgroupCount } from "../util/workgroup.mjs";
 import { prefersLargeTile } from "../util/tiles.mjs";
 import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
+import {
+  requireOneOf,
+  requireScalar,
+  requireIntegers,
+  requireNonNegative,
+  requirePositive,
+  requireOperand,
+  requireSameResidency,
+  requireMatrixStorage,
+  requireSquareStorage,
+} from "../util/validate.mjs";
+import { layoutOf, flipTrans } from "../util/layout.mjs";
 
 // ssyr2k: C := uplo(alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C). No
 // dedicated shader — two sgemmtr passes on one encoder, second with beta=1.
@@ -36,251 +50,194 @@ export async function ssyr2k(
   ldc,
   layout = "row-major",
 ) {
-  const AIsGpu = A instanceof GpuMatrix;
-  const BIsGpu = B instanceof GpuMatrix;
-  const CIsGpu = C instanceof GpuMatrix;
-
+  // Validate arguments
+  // Before any GPU work; the steps from here on follow src/README.md.
   requireGpuDevice(device);
   requireSameDevice(device, "ssyr2k", { A, B, C });
-  if (uplo !== "lower" && uplo !== "upper")
-    throw new Error("uplo must be 'lower' or 'upper'.");
-  if (trans !== "no-transpose" && trans !== "transpose")
-    throw new Error("trans must be 'no-transpose' or 'transpose'.");
-  if (layout !== "row-major" && layout !== "column-major")
-    throw new Error("layout must be 'row-major' or 'column-major'.");
-  if (typeof alpha !== "number") throw new Error("alpha must be a number.");
-  if (Number.isNaN(alpha)) throw new Error("alpha must not be NaN.");
-  if (!Number.isFinite(alpha)) throw new Error("alpha must be finite.");
-  if (typeof beta !== "number") throw new Error("beta must be a number.");
-  if (Number.isNaN(beta)) throw new Error("beta must not be NaN.");
-  if (!Number.isFinite(beta)) throw new Error("beta must be finite.");
-  if (
-    !Number.isInteger(n) ||
-    !Number.isInteger(k) ||
-    !Number.isInteger(lda) ||
-    !Number.isInteger(ldb) ||
-    !Number.isInteger(ldc)
-  )
-    throw new Error("n, k, lda, ldb, and ldc must be integers.");
-  if (!AIsGpu && !(A instanceof Float32Array))
-    throw new Error("A must be a Float32Array or GpuMatrix.");
-  if (!BIsGpu && !(B instanceof Float32Array))
-    throw new Error("B must be a Float32Array or GpuMatrix.");
-  if (!CIsGpu && !(C instanceof Float32Array))
-    throw new Error("C must be a Float32Array or GpuMatrix.");
-  if ((AIsGpu || BIsGpu) && !CIsGpu)
-    throw new Error("C must be a GpuMatrix when A or B is a GpuMatrix.");
-  if (CIsGpu && (!AIsGpu || !BIsGpu))
-    throw new Error("A and B must be GpuMatrix when C is a GpuMatrix.");
-  if (n < 0 || k < 0) throw new Error("n and k must be non-negative.");
-  if (lda <= 0 || ldb <= 0 || ldc <= 0)
-    throw new Error("lda, ldb, and ldc must be positive.");
-  if (n === 0) return CIsGpu ? {} : { C };
+  requireOneOf("uplo", uplo, ["lower", "upper"]);
+  requireOneOf("trans", trans, ["no-transpose", "transpose"]);
+  requireOneOf("layout", layout, ["row-major", "column-major"]);
+  requireScalar("alpha", alpha);
+  requireScalar("beta", beta);
+  requireIntegers({ n, k, lda, ldb, ldc });
+  requireOperand("A", A, Float32Array, GpuMatrix);
+  requireOperand("B", B, Float32Array, GpuMatrix);
+  requireOperand("C", C, Float32Array, GpuMatrix);
+  // A, B and C all live on the GPU or all on the host.
+  const onGpu = requireSameResidency({ A, B }, "C", C);
+  requireNonNegative({ n, k });
+  requirePositive({ lda, ldb, ldc });
 
-  const effLayoutA = AIsGpu ? A.layout : layout;
-  const effLayoutB = BIsGpu ? B.layout : layout;
-  const effLayoutC = CIsGpu ? C.layout : layout;
+  // Early return: empty C
+  // Nothing to compute, and no shapes to check.
+  if (n === 0) return onGpu ? {} : { C };
 
-  // A: op(A) is n x k; A itself is n x k or k x n depending on trans.
-  const aRows = effLayoutA === "column-major" ? k : n;
-  const aCols = effLayoutA === "column-major" ? n : k;
-  const aOuter = trans === "no-transpose" ? aRows : aCols;
-  const aInner = trans === "no-transpose" ? aCols : aRows;
-  if (lda < aInner)
-    throw new Error(
-      `lda must be >= ${effLayoutA === "column-major" ? "rows" : "cols"} of A as stored.`,
-    );
-  if (AIsGpu) {
-    if (lda !== A.lda)
-      throw new Error("lda must match A.lda when A is a GpuMatrix.");
-    const [aLogRows, aLogCols] = trans === "no-transpose" ? [n, k] : [k, n];
-    if (A.rows < aLogRows || A.cols < aLogCols)
-      throw new Error("A is too small for the given n, k, and trans.");
-  } else if (A.length < (aOuter - 1) * lda + aInner) {
-    throw new Error(
-      "A does not have enough elements for the given dimensions and lda.",
-    );
-  }
+  // Validate shapes
+  // As the caller sees them: A and B are n×k (k×n transposed), C is n×n.
+  const [opRows, opCols] = trans === "no-transpose" ? [n, k] : [k, n];
+  requireMatrixStorage("A", A, lda, "lda", {
+    rows: opRows,
+    cols: opCols,
+    layout: layoutOf(A, layout),
+  });
+  requireMatrixStorage("B", B, ldb, "ldb", {
+    rows: opRows,
+    cols: opCols,
+    layout: layoutOf(B, layout),
+  });
+  requireSquareStorage("C", C, ldc, "ldc", n, "n");
 
-  // B: same shape rule as A — netlib's syr2k shares one trans across both operands.
-  const bRows = effLayoutB === "column-major" ? k : n;
-  const bCols = effLayoutB === "column-major" ? n : k;
-  const bOuter = trans === "no-transpose" ? bRows : bCols;
-  const bInner = trans === "no-transpose" ? bCols : bRows;
-  if (ldb < bInner)
-    throw new Error(
-      `ldb must be >= ${effLayoutB === "column-major" ? "rows" : "cols"} of B as stored.`,
-    );
-  if (BIsGpu) {
-    if (ldb !== B.lda)
-      throw new Error("ldb must match B.lda when B is a GpuMatrix.");
-    const [bLogRows, bLogCols] = trans === "no-transpose" ? [n, k] : [k, n];
-    if (B.rows < bLogRows || B.cols < bLogCols)
-      throw new Error("B is too small for the given n, k, and trans.");
-  } else if (B.length < (bOuter - 1) * ldb + bInner) {
-    throw new Error(
-      "B does not have enough elements for the given dimensions and ldb.",
-    );
-  }
-
-  // C: always n x n symmetric — layout only affects storage order, not size.
-  if (ldc < n) throw new Error("ldc must be >= n.");
-  if (CIsGpu) {
-    if (ldc !== C.lda)
-      throw new Error("ldc must match C.lda when C is a GpuMatrix.");
-    if (C.rows < n || C.cols < n)
-      throw new Error("C is too small for the given n.");
-  } else if (C.length < (n - 1) * ldc + n) {
-    throw new Error(
-      "C does not have enough elements for the given dimensions and ldc.",
-    );
-  }
-
-  // Column-major A/B reinterpreted row-major is A^T/B^T — flip trans per operand.
-  let effTransA = trans;
-  if (effLayoutA === "column-major")
-    effTransA = effTransA === "no-transpose" ? "transpose" : "no-transpose";
-  let effTransB = trans;
-  if (effLayoutB === "column-major")
-    effTransB = effTransB === "no-transpose" ? "transpose" : "no-transpose";
-
-  const uploEff =
-    effLayoutC === "column-major"
-      ? uplo === "lower"
-        ? "upper"
-        : "lower"
-      : uplo;
-  const flip = (t) => (t === "no-transpose" ? "transpose" : "no-transpose");
-
-  // One pass: op(X) as-is, op(Y) transposed. transOwnY is explicit, not inferred.
+  // Row-major view
+  // C = op(A) op(B)^T + op(B) op(A)^T runs as two of sgemm's passes, each
+  // X op(Y)^T. Column-major A or B is read as its transpose; column-major C
+  // is computed as C^T, which swaps each pass's operands and flips the
+  // triangle.
+  const transOfA =
+    layoutOf(A, layout) === "column-major" ? flipTrans(trans) : trans;
+  const transOfB =
+    layoutOf(B, layout) === "column-major" ? flipTrans(trans) : trans;
+  const cColMajor = layoutOf(C, layout) === "column-major";
+  if (cColMajor) uplo = uplo === "lower" ? "upper" : "lower";
+  // One pass: X as it is, Y transposed (C^T: the two swap).
   function passShape(transOwnX, X, ldX, transOwnY, Y, ldY) {
     const transX = transOwnX;
-    const transY = flip(transOwnY);
-    if (effLayoutC !== "column-major")
-      return { transX, X, ldX, transY, Y, ldY };
+    const transY = flipTrans(transOwnY);
+    if (!cColMajor) return { transX, X, ldX, transY, Y, ldY };
     return {
-      transX: flip(transY),
+      transX: flipTrans(transY),
       X: Y,
       ldX: ldY,
-      transY: flip(transX),
+      transY: flipTrans(transX),
       Y: X,
       ldY: ldX,
     };
   }
 
+  // Early return: C unchanged
   // Reference BLAS quick return: alpha = 0 or k = 0 with beta = 1 leaves C
   // as it is — no GPU work at all.
-  if ((alpha === 0 || k === 0) && beta === 1) return CIsGpu ? {} : { C };
+  if ((alpha === 0 || k === 0) && beta === 1) return onGpu ? {} : { C };
 
-  // alpha = 0: C := beta*C on the triangle, and A and B are never read — the
-  // first pass runs with k = 0 (no multiply; the kernel already zeroes the
-  // product term), the second, which would add exactly 0, doesn't run, and
-  // host arrays aren't uploaded: one small placeholder stands in for both.
+  // alpha = 0
+  // C := beta*C on the triangle, and A and B are never read — the first
+  // pass runs with k = 0 (no multiply; the kernel already zeroes the product
+  // term), the second, which would add exactly 0, doesn't run, and host
+  // arrays aren't uploaded: one small placeholder stands in for both.
   const skipAB = alpha === 0;
-  const kRun = skipAB ? 0 : k;
 
-  // Runs on sgemm's kernels with their triangle mask, like sgemmtr: tiles
-  // outside the triangle are skipped and operands get vec4 loads. m=n=n here (square C).
+  // Tile choice
+  // sgemm's own kernels with their triangle mask, like sgemmtr, on the n×n
+  // C. Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(n / BM_LARGE);
-  // Large tiles only where they won this device's one-time measurement —
-  // see util/tiles.mjs.
   const useLargeTile = await prefersLargeTile(device, n, n);
+
+  // Compile
   const pipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",
   );
-  const wgCount = useLargeTile
-    ? {
-        x: requireWorkgroupCount(device, largeWgX, "ssyr2k", "x"),
-        y: requireWorkgroupCount(device, largeWgY, "ssyr2k", "y"),
-      }
-    : {
-        x: requireWorkgroupCount(
-          device,
-          Math.ceil(n / BN_SMALL),
-          "ssyr2k",
-          "x",
-        ),
-        y: requireWorkgroupCount(
-          device,
-          Math.ceil(n / BM_SMALL),
-          "ssyr2k",
-          "y",
-        ),
-      };
 
-  const unread =
-    skipAB && !AIsGpu ? createStorageBuffer(device, 16, "ssyr2k-unread") : null;
-  const ABuffer = AIsGpu
-    ? A._buf
-    : (unread ?? uploadBuffer(device, A, "ssyr2k-A", false));
-  const BBuffer = BIsGpu
-    ? B._buf
-    : (unread ?? uploadBuffer(device, B, "ssyr2k-B", false));
-  const CBuffer = CIsGpu ? C._buf : uploadBuffer(device, C, "ssyr2k-C", true);
-  let paramsBuffer1 = null,
-    paramsBuffer2 = null;
+  // Each is null until made: a failed upload leaves the rest uncreated, and
+  // the finally below skips them.
+  let unread = null;
+  let ABuffer = null;
+  let BBuffer = null;
+  let CBuffer = null;
+  let paramsBuffer1 = null;
+  let paramsBuffer2 = null;
 
   try {
-    const pass1 = passShape(effTransA, ABuffer, lda, effTransB, BBuffer, ldb);
-    const pass2 = passShape(effTransB, BBuffer, ldb, effTransA, ABuffer, lda);
+    // Upload
+    // A GpuMatrix is already on the GPU. At alpha = 0 neither A nor B is read,
+    // so one 16-byte placeholder stands in for both host arrays. C is always
+    // uploaded: the kernel writes only its triangle.
+    unread =
+      skipAB && !onGpu
+        ? createStorageBuffer(device, 16, "ssyr2k-unread")
+        : null;
+    ABuffer = unread ?? operandBuffer(device, A, "ssyr2k-A");
+    BBuffer = unread ?? operandBuffer(device, B, "ssyr2k-B");
+    CBuffer = operandBuffer(device, C, "ssyr2k-C", true);
 
-    // Vectorized-load enablement per pass — same rules as sgemm.mjs, gemm frame m=n=n.
+    const pass1 = passShape(transOfA, ABuffer, lda, transOfB, BBuffer, ldb);
+    const pass2 = passShape(transOfB, BBuffer, ldb, transOfA, ABuffer, lda);
+
+    // Vectorized loads per pass, for the kernel's view: X stored n×k (k×n
+    // transposed), Y the other way round.
     const vecFlags = (p) => {
-      const xNot = p.transX === "no-transpose";
-      const yNot = p.transY === "no-transpose";
+      const [xRows, xCols] = p.transX === "no-transpose" ? [n, k] : [k, n];
+      const [yRows, yCols] = p.transY === "no-transpose" ? [k, n] : [n, k];
       return [
-        !skipAB && vec4Usable(p.X, p.ldX, xNot ? n : k, xNot ? k : n),
-        !skipAB && vec4Usable(p.Y, p.ldY, yNot ? k : n, yNot ? n : k),
+        !skipAB && vec4Usable(p.X, p.ldX, xRows, xCols),
+        !skipAB && vec4Usable(p.Y, p.ldY, yRows, yCols),
       ];
     };
-    const makeParams = (p, betaVal) =>
-      createParamsBuffer(
+    // The shader's Params struct, field by field, for one pass: sgemm's
+    // m = n = n.
+    const makeParams = (p, betaVal) => {
+      const [vecX, vecY] = vecFlags(p);
+      return createParamsBuffer(
         device,
         [
-          { value: n, type: "u32" },
-          { value: n, type: "u32" },
-          { value: kRun, type: "u32" },
-          { value: alpha, type: "f32" },
-          { value: betaVal, type: "f32" },
-          { value: p.ldX, type: "u32" },
-          { value: p.ldY, type: "u32" },
-          { value: ldc, type: "u32" },
-          { value: p.transX === "transpose" ? 1 : 0, type: "u32" },
-          { value: p.transY === "transpose" ? 1 : 0, type: "u32" },
-          { value: vecFlags(p)[0] ? 1 : 0, type: "u32" },
-          { value: vecFlags(p)[1] ? 1 : 0, type: "u32" },
-          { value: uploEff === "lower" ? 1 : 2, type: "u32" }, // sgemm's mask: 1 = lower, 2 = upper
-          { value: 0, type: "u32" }, // offA/offB/offC: whole buffers
-          { value: 0, type: "u32" },
-          { value: 0, type: "u32" },
-          { value: 0, type: "u32" }, // kTri: dense operands
+          u32(n),
+          u32(n),
+          u32(skipAB ? 0 : k), // k = 0: no multiply when A and B are skipped
+          f32(alpha),
+          f32(betaVal),
+          u32(p.ldX),
+          u32(p.ldY),
+          u32(ldc),
+          u32(Number(p.transX === "transpose")),
+          u32(Number(p.transY === "transpose")),
+          u32(Number(vecX)),
+          u32(Number(vecY)),
+          u32(uplo === "lower" ? 1 : 2), // the triangle mask: 1 = lower, 2 = upper
+          u32(0), // offA, offB, offC: whole buffers
+          u32(0),
+          u32(0),
+          u32(0), // kTri: dense operands
         ],
         "ssyr2k-params",
       );
+    };
     paramsBuffer1 = makeParams(pass1, beta);
     if (!skipAB) paramsBuffer2 = makeParams(pass2, 1.0);
 
-    const bindGroup1 = createBindGroup(device, pipeline.getBindGroupLayout(0), [
-      pass1.X,
-      vec4ViewBinding(device, pass1.X),
-      pass1.Y,
-      vec4ViewBinding(device, pass1.Y),
-      CBuffer,
-      paramsBuffer1,
-    ]);
-    const bindGroup2 = skipAB
-      ? null
-      : createBindGroup(device, pipeline.getBindGroupLayout(0), [
-          pass2.X,
-          vec4ViewBinding(device, pass2.X),
-          pass2.Y,
-          vec4ViewBinding(device, pass2.Y),
-          CBuffer,
-          paramsBuffer2,
-        ]);
+    // Bind
+    const bindPass = (p, params) =>
+      createBindGroup(device, pipeline.getBindGroupLayout(0), [
+        p.X,
+        vec4ViewBinding(device, p.X),
+        p.Y,
+        vec4ViewBinding(device, p.Y),
+        CBuffer,
+        params,
+      ]);
+    const bindGroup1 = bindPass(pass1, paramsBuffer1);
+    const bindGroup2 = skipAB ? null : bindPass(pass2, paramsBuffer2);
 
+    // Dispatch
+    const wgCount = useLargeTile
+      ? {
+          x: requireWorkgroupCount(device, largeWgX, "ssyr2k", "x"),
+          y: requireWorkgroupCount(device, largeWgY, "ssyr2k", "y"),
+        }
+      : {
+          x: requireWorkgroupCount(
+            device,
+            Math.ceil(n / BN_SMALL),
+            "ssyr2k",
+            "x",
+          ),
+          y: requireWorkgroupCount(
+            device,
+            Math.ceil(n / BM_SMALL),
+            "ssyr2k",
+            "y",
+          ),
+        };
     const { commandEncoder, querySet } = beginTimedEncoder(device);
     // The timestamps bracket both passes — or the first alone at alpha = 0.
     const desc1 = querySet
@@ -298,9 +255,10 @@ export async function ssyr2k(
     encodePass(commandEncoder, pipeline, bindGroup1, wgCount, desc1);
     if (!skipAB)
       encodePass(commandEncoder, pipeline, bindGroup2, wgCount, desc2);
-
     const ts = resolveTimestamp(device, commandEncoder, querySet);
-    const readBuffer = CIsGpu
+
+    // Read back
+    const readBuffer = onGpu
       ? null
       : stageReadback(device, commandEncoder, CBuffer);
 
@@ -308,7 +266,7 @@ export async function ssyr2k(
 
     const gpuTimeMs = await extractTimestamp(ts);
 
-    if (CIsGpu) {
+    if (onGpu) {
       if (gpuTimeMs !== undefined) return { gpuTimeMs };
       return {};
     }
@@ -317,13 +275,9 @@ export async function ssyr2k(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (unread) destroyBuffers(unread);
-    else {
-      if (!AIsGpu) destroyBuffers(ABuffer);
-      if (!BIsGpu) destroyBuffers(BBuffer);
-    }
-    if (!CIsGpu) destroyBuffers(CBuffer);
-    if (paramsBuffer1) destroyBuffers(paramsBuffer1);
-    if (paramsBuffer2) destroyBuffers(paramsBuffer2);
+    // Destroy
+    // The buffers this call made; GpuMatrix operands keep their own.
+    if (!onGpu) destroyBuffers(unread ?? [ABuffer, BBuffer], CBuffer);
+    destroyBuffers(paramsBuffer1, paramsBuffer2);
   }
 }

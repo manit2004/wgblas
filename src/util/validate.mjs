@@ -117,6 +117,55 @@ export function requireSameResidency(inputs, outName, out) {
 }
 
 /**
+ * Throws unless two operands are both GPU-resident or both host arrays: for
+ * routines whose output is also an input (strmm's and strsm's B).
+ * @param {Record<string, unknown>} operands - exactly two, name → operand
+ * @param {Function} HostType - e.g. `Float32Array`, for the message
+ * @returns {boolean} whether both are GPU-resident
+ * @throws {Error} e.g. `"A and B must both be GpuMatrix or both be Float32Array."`
+ */
+export function requireMatchingResidency(operands, HostType) {
+  const [a, b] = Object.values(operands).map((v) => v instanceof GpuMatrix);
+  if (a !== b)
+    throw new Error(
+      `${listNames(Object.keys(operands))} must both be GpuMatrix or both be ${HostType.name}.`,
+    );
+  return a;
+}
+
+/**
+ * Throws unless a matrix operand holds an `order`×`order` matrix (symmetric,
+ * triangular or a square result) with leading dimension `ld`. Layout doesn't
+ * matter for a square: either way it is `order` stored rows or columns of
+ * `order` each.
+ * @param {string} name - the operand's name, e.g. `"C"`
+ * @param {Float32Array | Float64Array | GpuMatrix} M
+ * @param {number} ld - its leading dimension
+ * @param {string} ldName - the leading dimension's name, e.g. `"ldc"`
+ * @param {number} order
+ * @param {string} orderName - the argument that sets it, e.g. `"n"`
+ * @throws {Error} e.g. `"ldc must be >= n."`, if `ld` doesn't match a
+ *   GpuMatrix's own, or the operand is too small
+ */
+export function requireSquareStorage(name, M, ld, ldName, order, orderName) {
+  if (ld < order) throw new Error(`${ldName} must be >= ${orderName}.`);
+  if (M instanceof GpuMatrix) {
+    if (ld !== M.lda)
+      throw new Error(
+        `${ldName} must match ${name}.lda when ${name} is a GpuMatrix.`,
+      );
+    if (M.rows < order || M.cols < order)
+      throw new Error(
+        `${name} is too small: needs at least ${order}×${order} (rows×cols), got ${M.rows}×${M.cols}.`,
+      );
+  } else if (M.length < (order - 1) * ld + order) {
+    throw new Error(
+      `${name} does not have enough elements for the given dimensions and ${ldName}.`,
+    );
+  }
+}
+
+/**
  * Throws unless a matrix operand holds a `rows`×`cols` matrix with leading
  * dimension `ld`: `ld` covers a stored row (row-major) or column
  * (column-major); a `GpuMatrix` was made with that `ld` and is at least that

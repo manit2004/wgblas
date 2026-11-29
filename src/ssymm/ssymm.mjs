@@ -1,8 +1,10 @@
 import {
-  uploadBuffer,
-  createOutputBuffer,
+  operandBuffer,
+  outputBuffer,
   holdsOnlyMatrix,
   createParamsBuffer,
+  u32,
+  f32,
   createStorageBuffer,
   stageReadback,
   destroyBuffers,
@@ -20,6 +22,17 @@ import { prefersLargeTile } from "../util/tiles.mjs";
 import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { TILE_WG_2D } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
+import {
+  requireOneOf,
+  requireScalar,
+  requireIntegers,
+  requireNonNegative,
+  requireOperand,
+  requireSameResidency,
+  requireMatrixStorage,
+  requireSquareStorage,
+} from "../util/validate.mjs";
+import { layoutOf, flipTrans } from "../util/layout.mjs";
 
 // ssymm: C := alpha*A*B + beta*C (side='left') or alpha*B*A + beta*C
 // (side='right'), A symmetric. No fused kernel — symmetrize then sgemm,
@@ -40,205 +53,176 @@ export async function ssymm(
   ldc,
   layout = "row-major",
 ) {
-  const AIsGpu = A instanceof GpuMatrix;
-  const BIsGpu = B instanceof GpuMatrix;
-  const CIsGpu = C instanceof GpuMatrix;
-
+  // Validate arguments
+  // Before any GPU work; the steps from here on follow src/README.md.
   requireGpuDevice(device);
   requireSameDevice(device, "ssymm", { A, B, C });
-  if (side !== "left" && side !== "right")
-    throw new Error("side must be 'left' or 'right'.");
-  if (uplo !== "lower" && uplo !== "upper")
-    throw new Error("uplo must be 'lower' or 'upper'.");
-  if (layout !== "row-major" && layout !== "column-major")
-    throw new Error("layout must be 'row-major' or 'column-major'.");
-  if (typeof alpha !== "number") throw new Error("alpha must be a number.");
-  if (Number.isNaN(alpha)) throw new Error("alpha must not be NaN.");
-  if (!Number.isFinite(alpha)) throw new Error("alpha must be finite.");
-  if (typeof beta !== "number") throw new Error("beta must be a number.");
-  if (Number.isNaN(beta)) throw new Error("beta must not be NaN.");
-  if (!Number.isFinite(beta)) throw new Error("beta must be finite.");
-  if (
-    !Number.isInteger(m) ||
-    !Number.isInteger(n) ||
-    !Number.isInteger(lda) ||
-    !Number.isInteger(ldb) ||
-    !Number.isInteger(ldc)
-  )
-    throw new Error("m, n, lda, ldb, and ldc must be integers.");
-  if (!AIsGpu && !(A instanceof Float32Array))
-    throw new Error("A must be a Float32Array or GpuMatrix.");
-  if (!BIsGpu && !(B instanceof Float32Array))
-    throw new Error("B must be a Float32Array or GpuMatrix.");
-  if (!CIsGpu && !(C instanceof Float32Array))
-    throw new Error("C must be a Float32Array or GpuMatrix.");
-  if ((AIsGpu || BIsGpu) && !CIsGpu)
-    throw new Error("C must be a GpuMatrix when A or B is a GpuMatrix.");
-  if (CIsGpu && (!AIsGpu || !BIsGpu))
-    throw new Error("A and B must be GpuMatrix when C is a GpuMatrix.");
-  if (m < 0 || n < 0) throw new Error("m and n must be non-negative.");
-  if (m === 0 || n === 0) return CIsGpu ? {} : { C };
+  requireOneOf("side", side, ["left", "right"]);
+  requireOneOf("uplo", uplo, ["lower", "upper"]);
+  requireOneOf("layout", layout, ["row-major", "column-major"]);
+  requireScalar("alpha", alpha);
+  requireScalar("beta", beta);
+  requireIntegers({ m, n, lda, ldb, ldc });
+  requireOperand("A", A, Float32Array, GpuMatrix);
+  requireOperand("B", B, Float32Array, GpuMatrix);
+  requireOperand("C", C, Float32Array, GpuMatrix);
+  // A, B and C all live on the GPU or all on the host.
+  const onGpu = requireSameResidency({ A, B }, "C", C);
+  requireNonNegative({ m, n });
 
-  const effLayoutA = AIsGpu ? A.layout : layout;
-  const effLayoutB = BIsGpu ? B.layout : layout;
-  const effLayoutC = CIsGpu ? C.layout : layout;
+  // Early return: empty C
+  // Nothing to compute, and no shapes to check.
+  if (m === 0 || n === 0) return onGpu ? {} : { C };
 
-  // A: symmetric, order = m (side='left') or n (side='right').
+  // Validate shapes
+  // A is symmetric, m×m (side = 'left') or n×n ('right'); B and C are m×n.
+  // (The size checks also cover lda, ldb and ldc being positive.)
   const aOrder = side === "left" ? m : n;
-  if (lda < aOrder)
-    throw new Error("lda must be >= " + (side === "left" ? "m" : "n") + ".");
-  if (AIsGpu) {
-    if (lda !== A.lda)
-      throw new Error("lda must match A.lda when A is a GpuMatrix.");
-    if (A.rows < aOrder || A.cols < aOrder)
-      throw new Error("A is too small for the given m/n and side.");
-  } else if (A.length < (aOrder - 1) * lda + aOrder) {
-    throw new Error(
-      "A does not have enough elements for the given dimensions and lda.",
-    );
-  }
+  requireSquareStorage("A", A, lda, "lda", aOrder, side === "left" ? "m" : "n");
+  requireMatrixStorage("B", B, ldb, "ldb", {
+    rows: m,
+    cols: n,
+    layout: layoutOf(B, layout),
+  });
+  requireMatrixStorage("C", C, ldc, "ldc", {
+    rows: m,
+    cols: n,
+    layout: layoutOf(C, layout),
+  });
 
-  // B: always m x n, no trans flag — same shape rule as sgemm's C.
-  const bOuter = effLayoutB === "column-major" ? n : m;
-  const bInner = effLayoutB === "column-major" ? m : n;
-  if (ldb < bInner)
-    throw new Error(
-      `ldb must be >= ${effLayoutB === "column-major" ? "rows" : "cols"} of B as stored.`,
-    );
-  if (BIsGpu) {
-    if (ldb !== B.lda)
-      throw new Error("ldb must match B.lda when B is a GpuMatrix.");
-    if (B.rows < m || B.cols < n)
-      throw new Error("B is too small for the given m and n.");
-  } else if (B.length < (bOuter - 1) * ldb + bInner) {
-    throw new Error(
-      "B does not have enough elements for the given dimensions and ldb.",
-    );
-  }
-
-  // C: always m x n.
-  const cOuter = effLayoutC === "column-major" ? n : m;
-  const cInner = effLayoutC === "column-major" ? m : n;
-  if (ldc < cInner)
-    throw new Error(
-      `ldc must be >= ${effLayoutC === "column-major" ? "rows" : "cols"} of C as stored.`,
-    );
-  if (CIsGpu) {
-    if (ldc !== C.lda)
-      throw new Error("ldc must match C.lda when C is a GpuMatrix.");
-    if (C.rows < m || C.cols < n)
-      throw new Error("C is too small for the given m and n.");
-  } else if (C.length < (cOuter - 1) * ldc + cInner) {
-    throw new Error(
-      "C does not have enough elements for the given dimensions and ldc.",
-    );
-  }
-
-  // A = A^T, so column-major storage is still A, but the populated
-  // triangle swaps — uplo flips (same reasoning ssyr/ssyrk use).
-  const uploEffA =
-    effLayoutA === "column-major"
+  // Row-major view
+  // A is first made dense (the symmetrize pass), row-major, then multiplied
+  // by B with sgemm's kernel: X op(Y), X = Adense and Y = B for side =
+  // 'left', the other way round for 'right'. A column-major A holds its
+  // other triangle, so uplo flips for the symmetrize; a column-major B is
+  // read as its transpose; a column-major C is computed as C^T, which swaps
+  // X and Y and m and n.
+  const uploOfA =
+    layoutOf(A, layout) === "column-major"
       ? uplo === "lower"
         ? "upper"
         : "lower"
       : uplo;
-
-  const transB = effLayoutB === "column-major" ? "transpose" : "no-transpose";
+  const transB =
+    layoutOf(B, layout) === "column-major" ? "transpose" : "no-transpose";
   const transDense = "no-transpose"; // Adense is always row-major
-
-  // X*Y (X=Adense,Y=B for side='left', swapped for 'right'). Column-major
-  // C: compute C^T instead (swap X/Y, flip trans, swap m_g/n_g) — sgemm's own trick.
-  let mg = m,
-    ng = n;
+  let [mg, ng] = [m, n];
   const kg = aOrder;
   let transX = side === "left" ? transDense : transB;
   let transY = side === "left" ? transB : transDense;
-  const flip = (t) => (t === "no-transpose" ? "transpose" : "no-transpose");
-  let swapXY = side === "right"; // which JS buffer plays "X" vs "Y" below
-  if (effLayoutC === "column-major") {
-    [transX, transY] = [flip(transY), flip(transX)];
+  let swapXY = side === "right"; // whether B plays X (and Adense Y)
+  if (layoutOf(C, layout) === "column-major") {
+    [transX, transY] = [flipTrans(transY), flipTrans(transX)];
     swapXY = !swapXY;
     [mg, ng] = [ng, mg];
   }
 
+  // Early return: C unchanged
   // Reference BLAS quick return: alpha = 0 with beta = 1 leaves C as it is —
   // no GPU work at all.
-  if (alpha === 0 && beta === 1) return CIsGpu ? {} : { C };
+  if (alpha === 0 && beta === 1) return onGpu ? {} : { C };
 
-  // alpha = 0: C := beta*C, and A and B are never read — no symmetrize pass,
-  // no dense copy of A, no uploads; the gemm runs with k = 0 (no multiply;
-  // it already zeroes the product term) on a small placeholder for both.
+  // alpha = 0
+  // C := beta*C, and A and B are never read — no symmetrize pass, no dense
+  // copy of A, no uploads; the gemm runs with k = 0 (no multiply; it already
+  // zeroes the product term) on a small placeholder for both.
   const skipAB = alpha === 0;
 
+  // Tile choice
+  // Large tiles only where they won this device's one-time measurement —
+  // see util/tiles.mjs.
   const ldDense = aOrder; // Adense is tightly packed, row-major
   const largeWgX = Math.ceil(ng / BN_LARGE);
   const largeWgY = Math.ceil(mg / BM_LARGE);
-  // Large tiles only where they won this device's one-time measurement —
-  // see util/tiles.mjs.
   const useLargeTile = await prefersLargeTile(device, mg, ng);
+
+  // Compile
   const gemmPipeline = await getPipeline(
     device,
     useLargeTile ? "sgemm_large" : "sgemm_small",
   );
   const symPipeline = await getPipeline(device, "symmetrize");
-  const gemmWgCount = useLargeTile
-    ? {
-        x: requireWorkgroupCount(device, largeWgX, "ssymm", "x"),
-        y: requireWorkgroupCount(device, largeWgY, "ssymm", "y"),
-      }
-    : {
-        x: requireWorkgroupCount(
-          device,
-          Math.ceil(ng / BN_SMALL),
-          "ssymm",
-          "x",
-        ),
-        y: requireWorkgroupCount(
-          device,
-          Math.ceil(mg / BM_SMALL),
-          "ssymm",
-          "y",
-        ),
-      };
 
-  const unread = skipAB
-    ? createStorageBuffer(device, 16, "ssymm-unread")
-    : null;
-  const ABuffer = unread
-    ? null
-    : AIsGpu
-      ? A._buf
-      : uploadBuffer(device, A, "ssymm-A", false);
-  const BBuffer = unread
-    ? null
-    : BIsGpu
-      ? B._buf
-      : uploadBuffer(device, B, "ssymm-B", false);
-  // beta = 0 makes C write-only; when it holds nothing but the m x n result,
-  // the kernel overwrites all of it, so it isn't uploaded.
-  const CBuffer = CIsGpu
-    ? C._buf
-    : beta === 0 && holdsOnlyMatrix(C.length, cOuter, cInner, ldc)
-      ? createOutputBuffer(device, C.byteLength, "ssymm-C")
-      : uploadBuffer(device, C, "ssymm-C", true);
-  const AdenseBuffer = unread
-    ? null
-    : createStorageBuffer(device, aOrder * ldDense * 4, "ssymm-Adense");
-  let symParams = null,
-    gemmParams = null;
+  // Each is null until made: a failed upload leaves the rest uncreated, and
+  // the finally below skips them.
+  let unread = null;
+  let ABuffer = null;
+  let BBuffer = null;
+  let CBuffer = null;
+  let AdenseBuffer = null;
+  let symParams = null;
+  let gemmParams = null;
 
   try {
+    // Upload
+    // A GpuMatrix is already on the GPU. At alpha = 0 A and B aren't read
+    // or uploaded, and a 16-byte placeholder stands in for both.
+    unread = skipAB ? createStorageBuffer(device, 16, "ssymm-unread") : null;
+    if (!unread) {
+      ABuffer = operandBuffer(device, A, "ssymm-A");
+      BBuffer = operandBuffer(device, B, "ssymm-B");
+      AdenseBuffer = createStorageBuffer(
+        device,
+        aOrder * ldDense * 4,
+        "ssymm-Adense",
+      );
+    }
+    // beta = 0 makes C write-only: if it holds nothing but the m×n result, the
+    // kernel overwrites all of it, so it isn't uploaded. (After the row-major
+    // view the kernel sees C as mg×ng with row stride ldc.)
+    CBuffer = outputBuffer(
+      device,
+      C,
+      "ssymm-C",
+      beta === 0 && holdsOnlyMatrix(C.length, mg, ng, ldc),
+    );
+
+    // The symmetrize pass's Params struct.
     if (!skipAB)
       symParams = createParamsBuffer(
         device,
-        [
-          { value: aOrder, type: "u32" },
-          { value: lda, type: "u32" },
-          { value: ldDense, type: "u32" },
-          { value: uploEffA === "upper" ? 1 : 0, type: "u32" },
-        ],
+        [u32(aOrder), u32(lda), u32(ldDense), u32(uploOfA === "upper" ? 1 : 0)],
         "ssymm-sym-params",
       );
+
+    // X and Y and their own ld, as swapXY says.
+    const XBuffer = unread ?? (swapXY ? BBuffer : AdenseBuffer);
+    const ldX = swapXY ? ldb : ldDense;
+    const YBuffer = unread ?? (swapXY ? AdenseBuffer : BBuffer);
+    const ldY = swapXY ? ldDense : ldb;
+    // Vectorized loads, for the kernel's view: X stored mg×kg (kg×mg
+    // transposed), Y stored kg×ng (ng×kg transposed).
+    const [xRows, xCols] = transX === "no-transpose" ? [mg, kg] : [kg, mg];
+    const [yRows, yCols] = transY === "no-transpose" ? [kg, ng] : [ng, kg];
+    const useVecA = !skipAB && vec4Usable(XBuffer, ldX, xRows, xCols);
+    const useVecB = !skipAB && vec4Usable(YBuffer, ldY, yRows, yCols);
+
+    // The gemm's Params struct, field by field.
+    gemmParams = createParamsBuffer(
+      device,
+      [
+        u32(mg),
+        u32(ng),
+        u32(skipAB ? 0 : kg), // k = 0: no multiply when A and B are skipped
+        f32(alpha),
+        f32(beta),
+        u32(ldX),
+        u32(ldY),
+        u32(ldc),
+        u32(Number(transX === "transpose")),
+        u32(Number(transY === "transpose")),
+        u32(Number(useVecA)),
+        u32(Number(useVecB)),
+        u32(0), // uplo: all of C
+        u32(0), // offA, offB, offC: whole buffers
+        u32(0),
+        u32(0),
+        u32(0), // kTri: Adense is fully dense
+      ],
+      "ssymm-gemm-params",
+    );
+
+    // Bind
     const symBindGroup =
       !skipAB &&
       createBindGroup(device, symPipeline.getBindGroupLayout(0), [
@@ -246,43 +230,6 @@ export async function ssymm(
         AdenseBuffer,
         symParams,
       ]);
-
-    // X/Y buffers and their own ld, matching swapXY above.
-    const XBuffer = unread ?? (swapXY ? BBuffer : AdenseBuffer);
-    const ldX = swapXY ? ldb : ldDense;
-    const YBuffer = unread ?? (swapXY ? AdenseBuffer : BBuffer);
-    const ldY = swapXY ? ldDense : ldb;
-    // Vectorized-load enablement — same rules as sgemm.mjs.
-    const xNot = transX === "no-transpose";
-    const yNot = transY === "no-transpose";
-    const useVecA =
-      !skipAB && vec4Usable(XBuffer, ldX, xNot ? mg : kg, xNot ? kg : mg);
-    const useVecB =
-      !skipAB && vec4Usable(YBuffer, ldY, yNot ? kg : ng, yNot ? ng : kg);
-
-    gemmParams = createParamsBuffer(
-      device,
-      [
-        { value: mg, type: "u32" },
-        { value: ng, type: "u32" },
-        { value: skipAB ? 0 : kg, type: "u32" },
-        { value: alpha, type: "f32" },
-        { value: beta, type: "f32" },
-        { value: ldX, type: "u32" },
-        { value: ldY, type: "u32" },
-        { value: ldc, type: "u32" },
-        { value: transX === "transpose" ? 1 : 0, type: "u32" },
-        { value: transY === "transpose" ? 1 : 0, type: "u32" },
-        { value: useVecA ? 1 : 0, type: "u32" },
-        { value: useVecB ? 1 : 0, type: "u32" },
-        { value: 0, type: "u32" }, // uplo: full C
-        { value: 0, type: "u32" }, // offA/offB/offC: whole buffers
-        { value: 0, type: "u32" },
-        { value: 0, type: "u32" },
-        { value: 0, type: "u32" }, // kTri: Adense is fully dense
-      ],
-      "ssymm-gemm-params",
-    );
     const gemmBindGroup = createBindGroup(
       device,
       gemmPipeline.getBindGroupLayout(0),
@@ -296,6 +243,26 @@ export async function ssymm(
       ],
     );
 
+    // Dispatch
+    const gemmWgCount = useLargeTile
+      ? {
+          x: requireWorkgroupCount(device, largeWgX, "ssymm", "x"),
+          y: requireWorkgroupCount(device, largeWgY, "ssymm", "y"),
+        }
+      : {
+          x: requireWorkgroupCount(
+            device,
+            Math.ceil(ng / BN_SMALL),
+            "ssymm",
+            "x",
+          ),
+          y: requireWorkgroupCount(
+            device,
+            Math.ceil(mg / BM_SMALL),
+            "ssymm",
+            "y",
+          ),
+        };
     const { commandEncoder, querySet } = beginTimedEncoder(device);
     const symDesc = querySet
       ? { timestampWrites: { querySet, beginningOfPassWriteIndex: 0 } }
@@ -328,9 +295,10 @@ export async function ssymm(
       gemmWgCount,
       gemmDesc,
     );
-
     const ts = resolveTimestamp(device, commandEncoder, querySet);
-    const readBuffer = CIsGpu
+
+    // Read back
+    const readBuffer = onGpu
       ? null
       : stageReadback(device, commandEncoder, CBuffer);
 
@@ -338,7 +306,7 @@ export async function ssymm(
 
     const gpuTimeMs = await extractTimestamp(ts);
 
-    if (CIsGpu) {
+    if (onGpu) {
       if (gpuTimeMs !== undefined) return { gpuTimeMs };
       return {};
     }
@@ -347,14 +315,9 @@ export async function ssymm(
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
   } finally {
-    if (unread) destroyBuffers(unread);
-    else {
-      if (!AIsGpu) destroyBuffers(ABuffer);
-      if (!BIsGpu) destroyBuffers(BBuffer);
-      destroyBuffers(AdenseBuffer);
-    }
-    if (!CIsGpu) destroyBuffers(CBuffer);
-    if (symParams) destroyBuffers(symParams);
-    if (gemmParams) destroyBuffers(gemmParams);
+    // Destroy
+    // The buffers this call made; GpuMatrix operands keep their own.
+    destroyBuffers(unread, AdenseBuffer, symParams, gemmParams);
+    if (!onGpu) destroyBuffers(ABuffer, BBuffer, CBuffer);
   }
 }
