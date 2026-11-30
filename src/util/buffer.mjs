@@ -1,12 +1,14 @@
 /** @module devdocs/utility-functions/buffer */
 
 /**
- * Destroys one or more GPU buffers. Accepts individual buffers or arrays of buffers.
- * @param {...(GPUBuffer|GPUBuffer[])} buffers
+ * Destroys one or more GPU buffers. Accepts individual buffers or arrays of
+ * buffers; `null` and `undefined` are skipped, so a `finally` can pass
+ * buffers a failed setup never created.
+ * @param {...(GPUBuffer|null|undefined|(GPUBuffer|null|undefined)[])} buffers
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUBuffer/destroy GPUBuffer.destroy()}
  */
 export function destroyBuffers(...buffers) {
-  buffers.flat().forEach((b) => b.destroy());
+  buffers.flat().forEach((b) => b?.destroy());
 }
 
 /**
@@ -77,6 +79,26 @@ export function uploadBuffer(
 }
 
 /**
+ * The GPU buffer a routine reads an operand from: a `GpuVector`'s or
+ * `GpuMatrix`'s own, or else the host array uploaded into a new one, which
+ * the caller destroys when done (see {@link uploadBuffer}).
+ *
+ * Tells the two apart by `ArrayBuffer.isView` (true for every typed array)
+ * rather than `instanceof`, since the GPU classes import this module.
+ * @param {GPUDevice} device
+ * @param {Float32Array | Uint32Array | Int32Array | { _buf: GPUBuffer }} operand
+ * @param {string} [label] - the upload's debug label
+ * @param {boolean} [readback=false] - add `COPY_SRC` to an upload, for an
+ *   output read back afterwards
+ * @returns {GPUBuffer}
+ */
+export function operandBuffer(device, operand, label, readback = false) {
+  return ArrayBuffer.isView(operand)
+    ? uploadBuffer(device, operand, label, readback)
+    : operand._buf;
+}
+
+/**
  * Whether an output array holds nothing but its matrix: no stride padding
  * (`ld` equals the stored inner dimension) and nothing past the last stride.
  * With BLAS's `beta = 0` such an output is write-only — the kernel writes
@@ -116,6 +138,26 @@ export function createOutputBuffer(device, byteSize, label = "blas-output") {
       GPUBufferUsage.COPY_DST |
       GPUBufferUsage.COPY_SRC,
   });
+}
+
+/**
+ * The GPU buffer a routine writes its result into: a `GpuVector`'s or
+ * `GpuMatrix`'s own; for a host array the kernel overwrites entirely
+ * (`overwritten`, e.g. BLAS's beta = 0 with {@link holdsOnlyMatrix}), a
+ * fresh buffer with nothing uploaded ({@link createOutputBuffer}); otherwise
+ * the host array uploaded, ready for readback.
+ * @param {GPUDevice} device
+ * @param {Float32Array | Uint32Array | Int32Array | { _buf: GPUBuffer }} operand
+ * @param {string} label
+ * @param {boolean} overwritten - whether the kernel writes every element
+ *   before reading any
+ * @returns {GPUBuffer}
+ */
+export function outputBuffer(device, operand, label, overwritten) {
+  if (!ArrayBuffer.isView(operand)) return operand._buf;
+  return overwritten
+    ? createOutputBuffer(device, operand.byteLength, label)
+    : uploadBuffer(device, operand, label, true);
 }
 
 /**
@@ -199,8 +241,8 @@ function readbackPool(device) {
  * @param {GPUBuffer} sourceBuffer - must have `COPY_SRC` usage
  * @returns {GPUBuffer} the readback buffer
  */
-export function stageReadback(device, commandEncoder, sourceBuffer) {
-  const size = sourceBuffer.size;
+// A pooled MAP_READ buffer of exactly `size` bytes, or a new one.
+function takeReadback(device, size) {
   const pool = readbackPool(device);
   let readBuffer = pool.bySize.get(size)?.pop();
   if (readBuffer) {
@@ -214,6 +256,12 @@ export function stageReadback(device, commandEncoder, sourceBuffer) {
     });
     _readbackOwner.set(readBuffer, device);
   }
+  return readBuffer;
+}
+
+export function stageReadback(device, commandEncoder, sourceBuffer) {
+  const size = sourceBuffer.size;
+  const readBuffer = takeReadback(device, size);
 
   commandEncoder.copyBufferToBuffer(
     sourceBuffer,
@@ -224,6 +272,44 @@ export function stageReadback(device, commandEncoder, sourceBuffer) {
   );
 
   return readBuffer;
+}
+
+// Readback buffer → byte offset of its second half, for stageReadbackPair.
+const _pairSplit = new WeakMap();
+
+/**
+ * {@link stageReadback} for double-double data: copies `hiBuffer` then
+ * `loBuffer` into one pooled `MAP_READ` buffer, so `extractResultPair`
+ * (result.mjs) reads both halves with one map instead of two. On a GTX 1650
+ * that took a 1,024-element result from 95 to 65 µs, and every size measured
+ * (up to 262,144 elements per half, on an Iris Xe too) at least as fast.
+ * @param {GPUDevice} device
+ * @param {GPUCommandEncoder} commandEncoder
+ * @param {GPUBuffer} hiBuffer - needs `COPY_SRC`
+ * @param {GPUBuffer} loBuffer - needs `COPY_SRC`
+ * @returns {GPUBuffer} pass it to `extractResultPair`
+ */
+export function stageReadbackPair(device, commandEncoder, hiBuffer, loBuffer) {
+  const readBuffer = takeReadback(device, hiBuffer.size + loBuffer.size);
+  commandEncoder.copyBufferToBuffer(hiBuffer, 0, readBuffer, 0, hiBuffer.size);
+  commandEncoder.copyBufferToBuffer(
+    loBuffer,
+    0,
+    readBuffer,
+    hiBuffer.size,
+    loBuffer.size,
+  );
+  _pairSplit.set(readBuffer, hiBuffer.size);
+  return readBuffer;
+}
+
+/**
+ * Where the second half of a `stageReadbackPair` buffer starts, in bytes.
+ * @param {GPUBuffer} readBuffer
+ * @returns {number}
+ */
+export function pairSplitOf(readBuffer) {
+  return _pairSplit.get(readBuffer);
 }
 
 /**
@@ -362,11 +448,37 @@ export function vec4Usable(
 }
 
 /**
+ * One field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @typedef {{ value: number, type: "f32" | "u32" | "i32" }} ParamSpec
+ */
+
+/**
+ * A `u32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const u32 = (value) => ({ value, type: "u32" });
+
+/**
+ * An `f32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const f32 = (value) => ({ value, type: "f32" });
+
+/**
+ * An `i32` field of a shader's `Params` struct, for {@link createParamsBuffer}.
+ * @param {number} value
+ * @returns {ParamSpec}
+ */
+export const i32 = (value) => ({ value, type: "i32" });
+
+/**
  * Packs an array of typed scalar values into a uniform buffer aligned to 16 bytes.
  * Each entry specifies the value and its WGSL type (`"f32"`, `"u32"`, or `"i32"`).
  * The order of entries must match the field order in the shader's `Params` struct.
  * @param {GPUDevice} device
- * @param {{ value: number, type: "f32"|"u32"|"i32" }[]} params
+ * @param {ParamSpec[]} params
  * @param {string} [label] - debug label visible in browser DevTools GPU inspection
  * @returns {GPUBuffer}
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUQueue/writeBuffer GPUQueue.writeBuffer()}

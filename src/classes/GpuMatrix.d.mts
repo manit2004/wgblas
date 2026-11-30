@@ -16,10 +16,19 @@ import { Complex64Array } from "./Complex64.mjs";
  * @category Classes
  */
 export declare class GpuMatrix {
+  /** @internal The class's name for error messages, which survives bundling and minification (`.name` doesn't). */
+  static readonly typeName: "GpuMatrix";
+
   private constructor();
 
   /** @internal */
   readonly _buf: GPUBuffer;
+
+  /** @internal Low (f32) halves of a Float64Array-backed matrix's double-double values; null otherwise. */
+  readonly _loBuf: GPUBuffer | null;
+
+  /** The GPUDevice this matrix's buffers live on; routines refuse operands from another device. */
+  readonly device: GPUDevice;
 
   /** Number of rows (logical shape, independent of layout). */
   readonly rows: number;

@@ -1,8 +1,9 @@
 // make test-browser: the test files in a real browser's WebGPU instead of
 // Node's (the "webgpu" npm package). Chrome (Dawn; on Windows it compiles
-// shaders with DXC, which the npm package's Dawn can't) or Firefox (wgpu, the
-// build Firefox ships rather than Deno's), driven by Playwright; or, with
-// --serve, any browser that can open a URL.
+// shaders with DXC, which the npm package's Dawn can't), Firefox (wgpu, the
+// build Firefox ships rather than Deno's) or WebKit (Safari's engine and its
+// own WebGPU), driven by Playwright; or, with --serve, any browser that can
+// open a URL.
 //
 // The test files are bundled for the browser and built into a test page
 // (build-page.mjs, page/), served locally (server.mjs). The page runs the files itself, each
@@ -18,9 +19,12 @@
 //            secure context, which localhost is and a LAN address isn't), a
 //            simulator (`xcrun simctl openurl booted <url>`).
 // Environment:
-//   WGBLAS_BROWSER          "chrome" (default) or "firefox". Firefox is
-//                           Playwright's own build: install it once with
-//                           `npx playwright-core install firefox`.
+//   WGBLAS_BROWSER          "chrome" (default), "firefox" or "webkit".
+//                           Firefox and WebKit are Playwright's own builds:
+//                           install one once with
+//                           `npx playwright-core install firefox` (or webkit).
+//                           Playwright's WebKit offers WebGPU only on macOS:
+//                           its Linux builds (WebKitGTK/WPE) don't have it.
 //   WGBLAS_BROWSER_CHANNEL  Chrome only: Playwright's Chromium channel,
 //                           "chrome" (default, the installed Google Chrome),
 //                           "msedge", …
@@ -28,7 +32,10 @@
 //                           on SwiftShader, its CPU renderer; headed uses the
 //                           GPU (and needs a display).
 //   WGBLAS_BROWSER_ARGS     Chrome only: extra flags, space-separated
-import { chromium, firefox } from "playwright-core";
+//   WGBLAS_BROWSER_OPTIONAL_WEBGPU
+//                           "1": a browser with no WebGPU adapter skips the
+//                           run (exit 0, with a notice) instead of failing it
+import { chromium, firefox, webkit } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,6 +80,9 @@ const LAUNCH = {
         "gfx.webgpu.ignore-blocklist": true,
       },
     }),
+  // WebGPU is on by default in WebKit's macOS builds, as in Safari 26; there
+  // is no flag Playwright can pass to turn it on elsewhere.
+  webkit: () => webkit.launch({ headless: config.headless }),
 };
 if (!config.serve && !(config.browser in LAUNCH)) {
   console.error(
@@ -135,9 +145,14 @@ try {
 }
 
 if (events.missingAdapter) {
-  console.error(
-    `the browser offers no WebGPU adapter: ${events.missingAdapter}`,
-  );
+  const why = `the browser offers no WebGPU adapter: ${events.missingAdapter}`;
+  // A browser whose WebGPU may simply be off (WebKit: see test-browser.yml)
+  // is a skip, not a failure — said so in CI's run summary.
+  if (process.env.WGBLAS_BROWSER_OPTIONAL_WEBGPU === "1") {
+    console.log(`::notice title=Browser tests skipped::${why}`);
+    process.exit(0);
+  }
+  console.error(why);
   process.exit(1);
 }
 printSummary(events.summary);

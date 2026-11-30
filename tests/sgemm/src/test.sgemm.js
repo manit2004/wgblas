@@ -533,3 +533,52 @@ test("sgemm alpha = 0 or k = 0 with beta = 1 returns C untouched", async (t) => 
         assert.ok(Object.is(got.C[i], before[i]), `C[${i}] changed`);
     });
 });
+
+// A failed upload mustn't leak what was already uploaded: every buffer the
+// call created is destroyed. B's upload is made to fail by refusing its
+// createBuffer, after A's has gone through.
+test("sgemm frees its buffers when an upload fails (regression)", async () => {
+  const n = 4;
+  const args = () => [
+    device,
+    "no-transpose",
+    "no-transpose",
+    n,
+    n,
+    n,
+    1,
+    new Float32Array(n * n).fill(1),
+    n,
+    new Float32Array(n * n).fill(1),
+    n,
+    0,
+    new Float32Array(n * n),
+    n,
+  ];
+  await sgemm(...args()); // warm up: the tile measurement makes buffers of its own
+
+  const made = [];
+  const createBuffer = device.createBuffer;
+  device.createBuffer = function (descriptor) {
+    if (descriptor.label === "sgemm-B") throw new Error("simulated failure");
+    const buffer = createBuffer.call(this, descriptor);
+    const record = { label: descriptor.label, destroyed: false };
+    const destroy = buffer.destroy.bind(buffer);
+    buffer.destroy = () => {
+      record.destroyed = true;
+      destroy();
+    };
+    made.push(record);
+    return buffer;
+  };
+  try {
+    await assert.rejects(sgemm(...args()), { message: "simulated failure" });
+  } finally {
+    device.createBuffer = createBuffer;
+  }
+  assert.ok(made.length > 0, "A's upload should have made a buffer");
+  assert.deepEqual(
+    made.filter((b) => !b.destroyed).map((b) => b.label),
+    [],
+  );
+});

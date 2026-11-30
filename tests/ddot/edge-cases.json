@@ -9,5 +9,10 @@
   { "label": "x aliased with y (dot of a vector with itself)", "n": 3, "x": [1, 2, 3], "incx": 1, "y": [1, 2, 3], "incy": 1 },
   { "label": "sum below f32 resolution — the reason ddot exists", "n": 2, "x": [1, 1e-9], "incx": 1, "y": [1, 1], "incy": 1 },
   { "label": "values beyond the f32 mantissa — within double-double ULP tolerance, not bit-exact f64", "n": 3, "x": [1.0000000000000002, -2.0000000000000004, 3.0000000000000009], "incx": 1, "y": [1.0000000000000002, 2.0000000000000004, 1], "incy": 1 },
-  { "label": "catastrophic cancellation — large terms, tiny result", "n": 2, "x": [1e8, 1e8], "incx": 1, "y": [1, -0.99999999], "incy": 1 }
+  { "label": "catastrophic cancellation — large terms, tiny result", "n": 2, "x": [1e8, 1e8], "incx": 1, "y": [1, -0.99999999], "incy": 1 },
+  { "label": "n=1, x rounds to an f32 neighbour of -10 (failed on lavapipe)", "n": 1, "x": [-9.99975494712094], "incx": 1, "y": [0.8316822434640043], "incy": 1 },
+  { "label": "n=2, x[0] rounds to exactly -10 in f32, incy=2 (failed on lavapipe)", "n": 2, "x": [-9.999999759103034, 0], "incx": 1, "y": [0.00429168227575328, 0, 0], "incy": 2 },
+  { "label": "n=1, x just above -10 (failed on Metal)", "n": 1, "x": [-9.999997432533618], "incx": 1, "y": [0.001754498111138373], "incy": 1 },
+  { "label": "n=1, small x, y near 10 (failed on WARP)", "n": 1, "x": [-0.0010353562678379706], "incx": 1, "y": [9.921581000084156], "incy": 1 },
+  { "label": "n=1, small x, y just under 10 (failed on WARP)", "n": 1, "x": [-0.005284802220475081], "incx": 1, "y": [9.999999999999977], "incy": 1 }
 ]

@@ -163,12 +163,24 @@ test("startBinding shifts every entry's index", async () => {
 });
 
 test("an empty buffer list produces an empty bind group", async () => {
-  // No entries is structurally valid; it just cannot satisfy sscal's layout.
+  // What createBindGroup hands WebGPU: the layout and no entries. Whether the
+  // implementation flags the mismatch with sscal's two bindings right away
+  // is its own business (Chrome and Firefox do; WebKit doesn't), so the
+  // descriptor is what's checked.
+  const layout = pipeline.getBindGroupLayout(0);
+  const create = device.createBindGroup;
+  let descriptor;
+  device.createBindGroup = function (d) {
+    descriptor = d;
+    return create.call(this, d);
+  };
   device.pushErrorScope("validation");
-  createBindGroup(device, pipeline.getBindGroupLayout(0), []);
-  const err = await device.popErrorScope();
-  assert.ok(
-    err,
-    "sscal's layout requires two bindings, so an empty group is invalid",
-  );
+  try {
+    createBindGroup(device, layout, []);
+  } finally {
+    device.createBindGroup = create;
+    await device.popErrorScope();
+  }
+  assert.equal(descriptor.layout, layout);
+  assert.deepEqual(descriptor.entries, []);
 });

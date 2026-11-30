@@ -2,14 +2,14 @@ import {
   uploadBuffer,
   createStorageBuffer,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
   vec4ViewBinding,
   vec4Usable,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { beginTimedEncoder, encodePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
@@ -203,7 +203,6 @@ export async function dsyr2k(
   let paramsBuffer1 = null;
   let paramsBuffer2 = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (skipAB && !AIsGpu) {
@@ -320,10 +319,7 @@ export async function dsyr2k(
     const ts = resolveTimestamp(device, commandEncoder, querySet);
     readHiBuffer = CIsGpu
       ? null
-      : stageReadback(device, commandEncoder, CHiBuffer);
-    readLoBuffer = CIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, CLoBuffer);
+      : stageReadbackPair(device, commandEncoder, CHiBuffer, CLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -334,10 +330,8 @@ export async function dsyr2k(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, C);
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
@@ -354,6 +348,5 @@ export async function dsyr2k(
     if (paramsBuffer1) destroyBuffers(paramsBuffer1);
     if (paramsBuffer2) destroyBuffers(paramsBuffer2);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

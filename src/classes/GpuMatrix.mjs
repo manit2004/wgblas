@@ -1,6 +1,10 @@
 import { getDevice } from "../init.mjs";
-import { uploadBuffer, stageReadback } from "../util/buffer.mjs";
-import { extractResult } from "../util/result.mjs";
+import {
+  uploadBuffer,
+  stageReadback,
+  stageReadbackPair,
+} from "../util/buffer.mjs";
+import { extractResult, extractResultPair } from "../util/result.mjs";
 import { splitDoubleDouble, mergeDoubleDouble } from "../util/f64.mjs";
 import {
   interleaveComplex32,
@@ -11,6 +15,10 @@ import { Complex32Array } from "./Complex32.mjs";
 import { Complex64Array } from "./Complex64.mjs";
 
 export class GpuMatrix {
+  // The class's name for messages, written out: a bundler or minifier renames
+  // classes, and `.name` with them (to `_GpuMatrix`, or a single letter).
+  static typeName = "GpuMatrix";
+
   constructor(
     buffer,
     rows,
@@ -142,7 +150,10 @@ export class GpuMatrix {
   async read() {
     const device = this.device;
     const enc = device.createCommandEncoder();
-    const rb = stageReadback(device, enc, this._buf);
+    // Double-double data reads both halves back through one map.
+    const rb = this._loBuf
+      ? stageReadbackPair(device, enc, this._buf, this._loBuf)
+      : stageReadback(device, enc, this._buf);
     device.queue.submit([enc.finish()]);
 
     const isRowMajor = this.layout !== "column-major";
@@ -160,14 +171,7 @@ export class GpuMatrix {
     }
 
     if (this._loBuf) {
-      const encLo = device.createCommandEncoder();
-      const rbLo = stageReadback(device, encLo, this._loBuf);
-      device.queue.submit([encLo.finish()]);
-
-      const [hi, lo] = await Promise.all([
-        extractResult(rb, Float32Array),
-        extractResult(rbLo, Float32Array),
-      ]);
+      const { hi, lo } = await extractResultPair(rb);
 
       if (this.dtype === Complex64Array) {
         const raw = mergeComplex64(hi, lo);

@@ -1,5 +1,5 @@
 import {
-  uploadBuffer,
+  operandBuffer,
   createParamsBuffer,
   createStorageBuffer,
   stageReadback,
@@ -22,6 +22,17 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
 import { BM_SMALL, BN_SMALL, BM_LARGE, BN_LARGE } from "../util/constants.mjs";
 import { BLOCK_SIZE, STRSM_SMALL_RHS_PER_WG } from "../util/constants.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
+import {
+  requireOneOf,
+  requireScalar,
+  requireIntegers,
+  requireNonNegative,
+  requireOperand,
+  requireMatchingResidency,
+  requireMatrixStorage,
+  requireSquareStorage,
+} from "../util/validate.mjs";
+import { layoutOf, flipTrans } from "../util/layout.mjs";
 
 // A strided 2-D view of a buffer: element (r, c) lives at off + r*rs + c*cs,
 // with rs or cs equal to 1 (row- or column-addressed). strsm's gemms read
@@ -165,91 +176,50 @@ export async function strsm(
   ldb,
   layout = "row-major",
 ) {
-  const AIsGpu = A instanceof GpuMatrix;
-  const BIsGpu = B instanceof GpuMatrix;
-  const isUnit = diag === "unit";
-
+  // Validate arguments
+  // Before any GPU work; the steps from here on follow src/README.md.
   requireGpuDevice(device);
   requireSameDevice(device, "strsm", { A, B });
-  if (side !== "left" && side !== "right")
-    throw new Error("side must be 'left' or 'right'.");
-  if (uplo !== "lower" && uplo !== "upper")
-    throw new Error("uplo must be 'lower' or 'upper'.");
-  if (transA !== "no-transpose" && transA !== "transpose")
-    throw new Error("transA must be 'no-transpose' or 'transpose'.");
-  if (!isUnit && diag !== "non-unit")
-    throw new Error("diag must be 'unit' or 'non-unit'.");
-  if (layout !== "row-major" && layout !== "column-major")
-    throw new Error("layout must be 'row-major' or 'column-major'.");
-  if (typeof alpha !== "number") throw new Error("alpha must be a number.");
-  if (Number.isNaN(alpha)) throw new Error("alpha must not be NaN.");
-  if (!Number.isFinite(alpha)) throw new Error("alpha must be finite.");
-  if (
-    !Number.isInteger(m) ||
-    !Number.isInteger(n) ||
-    !Number.isInteger(lda) ||
-    !Number.isInteger(ldb)
-  )
-    throw new Error("m, n, lda, and ldb must be integers.");
-  if (!AIsGpu && !(A instanceof Float32Array))
-    throw new Error("A must be a Float32Array or GpuMatrix.");
-  if (!BIsGpu && !(B instanceof Float32Array))
-    throw new Error("B must be a Float32Array or GpuMatrix.");
-  if (AIsGpu !== BIsGpu)
-    throw new Error("A and B must both be GpuMatrix or both be Float32Array.");
-  if (m < 0 || n < 0) throw new Error("m and n must be non-negative.");
-  if (m === 0 || n === 0) return BIsGpu ? {} : { B };
+  requireOneOf("side", side, ["left", "right"]);
+  requireOneOf("uplo", uplo, ["lower", "upper"]);
+  requireOneOf("transA", transA, ["no-transpose", "transpose"]);
+  requireOneOf("diag", diag, ["unit", "non-unit"]);
+  requireOneOf("layout", layout, ["row-major", "column-major"]);
+  requireScalar("alpha", alpha);
+  requireIntegers({ m, n, lda, ldb });
+  requireOperand("A", A, Float32Array, GpuMatrix);
+  requireOperand("B", B, Float32Array, GpuMatrix);
+  // A and B both live on the GPU or both on the host.
+  const onGpu = requireMatchingResidency({ A, B }, Float32Array);
+  requireNonNegative({ m, n });
+  const isUnit = diag === "unit";
 
-  const effLayoutA = AIsGpu ? A.layout : layout;
-  const effLayoutB = BIsGpu ? B.layout : layout;
+  // Early return: empty B
+  // Nothing to compute, and no shapes to check.
+  if (m === 0 || n === 0) return onGpu ? {} : { B };
 
-  // A: triangular, order = m (side='left') or n (side='right').
+  // Validate shapes
+  // A is triangular, m×m (side = 'left') or n×n ('right'); B is m×n,
+  // overwritten in place with the same ldb. (The size checks also cover lda
+  // and ldb being positive.)
   const aOrder = side === "left" ? m : n;
-  if (lda < aOrder)
-    throw new Error("lda must be >= " + (side === "left" ? "m" : "n") + ".");
-  if (AIsGpu) {
-    if (lda !== A.lda)
-      throw new Error("lda must match A.lda when A is a GpuMatrix.");
-    if (A.rows < aOrder || A.cols < aOrder)
-      throw new Error("A is too small for the given m/n and side.");
-  } else if (A.length < (aOrder - 1) * lda + aOrder) {
-    throw new Error(
-      "A does not have enough elements for the given dimensions and lda.",
-    );
-  }
+  requireSquareStorage("A", A, lda, "lda", aOrder, side === "left" ? "m" : "n");
+  requireMatrixStorage("B", B, ldb, "ldb", {
+    rows: m,
+    cols: n,
+    layout: layoutOf(B, layout),
+  });
 
-  // B: always m x n, overwritten in place with the same ldb.
-  const bOuter = effLayoutB === "column-major" ? n : m;
-  const bInner = effLayoutB === "column-major" ? m : n;
-  if (ldb < bInner)
-    throw new Error(
-      `ldb must be >= ${effLayoutB === "column-major" ? "rows" : "cols"} of B as stored.`,
-    );
-  if (BIsGpu) {
-    if (ldb !== B.lda)
-      throw new Error("ldb must match B.lda when B is a GpuMatrix.");
-    if (B.rows < m || B.cols < n)
-      throw new Error("B is too small for the given m and n.");
-  } else if (B.length < (bOuter - 1) * ldb + bInner) {
-    throw new Error(
-      "B does not have enough elements for the given dimensions and ldb.",
-    );
-  }
-
-  // A isn't symmetric: column-major = genuine transpose, so flip transA;
-  // transposing also swaps which triangle looks stored, so flip uplo too.
-  const uploEffA =
-    effLayoutA === "column-major"
-      ? uplo === "lower"
-        ? "upper"
-        : "lower"
-      : uplo;
-  const transEffA =
-    effLayoutA === "column-major"
-      ? transA === "no-transpose"
-        ? "transpose"
-        : "no-transpose"
-      : transA;
+  // Solve frame
+  // A column-major A is read as its transpose, which also swaps the
+  // triangle that looks stored. B stays in its own layout: the solve reads
+  // and writes it through strided views (see `view` above).
+  const aColMajor = layoutOf(A, layout) === "column-major";
+  const bColMajor = layoutOf(B, layout) === "column-major";
+  const uploEffA = aColMajor ? (uplo === "lower" ? "upper" : "lower") : uplo;
+  const transEffA = aColMajor ? flipTrans(transA) : transA;
+  // B's stored rows (columns, column-major) and their length.
+  const [bOuter, bInner] = bColMajor ? [n, m] : [m, n];
 
   const otherLen = side === "left" ? n : m;
   const blockIsRow = side === "left";
@@ -264,6 +234,7 @@ export async function strsm(
   if (!forward) blockStarts.reverse();
   const numBlocks = blockStarts.length;
 
+  // Compile
   const smallPipeline = await getPipeline(device, "strsm_small");
   // Host arrays holding ±Infinity/NaN take substitution at any size, so the
   // special values land where stdlib and the reference BLAS put them (see
@@ -272,7 +243,7 @@ export async function strsm(
   // Only scanned when the size would otherwise take the inverse path.
   const nonFinite =
     numBlocks > SUBSTITUTION_MAX_BLOCKS &&
-    !BIsGpu &&
+    !onGpu &&
     (hasNonFinite(B, B.length) ||
       triangleHasNonFinite(A, aOrder, lda, uploEffA === "lower", isUnit));
   const useInverse = numBlocks > SUBSTITUTION_MAX_BLOCKS && !nonFinite;
@@ -293,9 +264,8 @@ export async function strsm(
     largeWins: await largeTileWins(device),
   };
 
-  // Null-init here and allocate inside the try below, so a throw partway
-  // through the sequence still reaches finally with every handle visible
-  // (strsv.mjs is the reference for this pattern).
+  // Each is null until made: a failed upload leaves the rest uncreated, and
+  // the finally below skips them.
   let ABuffer = null;
   let BBuffer = null;
   let AinvBuffer = null;
@@ -309,8 +279,10 @@ export async function strsm(
   }
 
   try {
-    ABuffer = AIsGpu ? A._buf : uploadBuffer(device, A, "strsm-A", false);
-    BBuffer = BIsGpu ? B._buf : uploadBuffer(device, B, "strsm-B", true);
+    // Upload
+    // A GpuMatrix is already on the GPU; B is solved in place.
+    ABuffer = operandBuffer(device, A, "strsm-A");
+    BBuffer = operandBuffer(device, B, "strsm-B", true);
     if (useInverse)
       AinvBuffer = createStorageBuffer(
         device,
@@ -329,10 +301,7 @@ export async function strsm(
     // (B itself for side='left', B^T for 'right'), and Lt(i, j) the op(A)
     // entry coupling unknown j into equation i there (op(A)^T for 'right',
     // since X*op(A) = B is op(A)^T * X^T = B^T).
-    const Bv =
-      effLayoutB === "column-major"
-        ? view(BBuffer, 0, 1, ldb)
-        : view(BBuffer, 0, ldb, 1);
+    const Bv = bColMajor ? view(BBuffer, 0, 1, ldb) : view(BBuffer, 0, ldb, 1);
     const Bt = side === "left" ? Bv : transposed(Bv);
     const opA =
       transEffA === "transpose"
@@ -341,6 +310,7 @@ export async function strsm(
     const Lt = side === "left" ? opA : transposed(opA);
     const Xt = view(Xblock, 0, otherLen, 1);
 
+    // Bind and dispatch
     // Every dispatch goes in ONE compute pass, as in strsv: each dispatch is
     // still its own synchronization scope (WebGPU orders them and makes each
     // one's storage writes visible to the next), but a pass per dispatch
@@ -516,7 +486,7 @@ export async function strsm(
               { value: 0, type: "u32" },
               { value: otherLen, type: "u32" },
               { value: ldb, type: "u32" },
-              { value: effLayoutB === "column-major" ? 1 : 0, type: "u32" },
+              { value: bColMajor ? 1 : 0, type: "u32" },
               { value: blockIsRow ? 1 : 0, type: "u32" },
               { value: 0, type: "u32" }, // overwrite
             ],
@@ -555,7 +525,8 @@ export async function strsm(
     }
     pass.end();
     const ts = resolveTimestamp(device, commandEncoder, querySet);
-    const readBuffer = BIsGpu
+    // Read back
+    const readBuffer = onGpu
       ? null
       : stageReadback(device, commandEncoder, BBuffer);
 
@@ -563,7 +534,7 @@ export async function strsm(
 
     const gpuTimeMs = await extractTimestamp(ts);
 
-    if (BIsGpu) {
+    if (onGpu) {
       if (gpuTimeMs !== undefined) return { gpuTimeMs };
       return {};
     }
@@ -572,10 +543,9 @@ export async function strsm(
     if (gpuTimeMs !== undefined) return { B: result, gpuTimeMs };
     return { B: result };
   } finally {
-    if (!AIsGpu && ABuffer) destroyBuffers(ABuffer);
-    if (!BIsGpu && BBuffer) destroyBuffers(BBuffer);
-    if (Xblock) destroyBuffers(Xblock);
-    if (AinvBuffer) destroyBuffers(AinvBuffer);
-    destroyBuffers(paramsBuffers);
+    // Destroy
+    // The buffers this call made; GpuMatrix operands keep their own.
+    if (!onGpu) destroyBuffers(ABuffer, BBuffer);
+    destroyBuffers(Xblock, AinvBuffer, paramsBuffers);
   }
 }

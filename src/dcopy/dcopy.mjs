@@ -1,12 +1,12 @@
 import {
   uploadBuffer,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { calcWorkgroups } from "../util/workgroup.mjs";
@@ -63,7 +63,6 @@ export async function dcopy(device, n, x, incx, y, incy) {
   let yLoBuffer = null;
   let paramsBuffer = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (xIsGpu) {
@@ -104,10 +103,7 @@ export async function dcopy(device, n, x, incx, y, incy) {
     );
     readHiBuffer = yIsGpu
       ? null
-      : stageReadback(device, commandEncoder, yHiBuffer);
-    readLoBuffer = yIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, yLoBuffer);
+      : stageReadbackPair(device, commandEncoder, yHiBuffer, yLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -119,10 +115,8 @@ export async function dcopy(device, n, x, incx, y, incy) {
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
-    readHiBuffer = null; // extractResult already destroyed it
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
+    const { hi, lo } = await extractResultPair(readHiBuffer);
+    readHiBuffer = null;
     // Each copied element is x's value, bit for bit.
     const yBefore = Float64Array.from(y);
     for (let i = 0; i < n; i++) yBefore[i * incy] = x[i * incx];
@@ -138,6 +132,5 @@ export async function dcopy(device, n, x, incx, y, incy) {
     // Only reached if extractTimestamp or extractResult threw before
     // clearing these — on the success path they're already null.
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

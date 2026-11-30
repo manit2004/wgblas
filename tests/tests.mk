@@ -31,8 +31,9 @@ test-wgpu-%:
 
 # The same test files in a real browser (driven by Playwright) instead of
 # Node's WebGPU; see tests/browser/run.mjs. Chrome by default;
-# WGBLAS_BROWSER=firefox for Firefox, after a one-time
-# `npx playwright-core install firefox`. Headless Chrome renders on
+# WGBLAS_BROWSER=firefox for Firefox or WGBLAS_BROWSER=webkit for WebKit
+# (macOS only), after a one-time `npx playwright-core install firefox` (or
+# webkit). Headless Chrome renders on
 # SwiftShader, its CPU renderer; WGBLAS_BROWSER_HEADED=1 uses the GPU.
 test-browser:
 	node tests/browser/run.mjs

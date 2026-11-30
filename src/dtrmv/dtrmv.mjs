@@ -2,7 +2,7 @@ import {
   uploadBuffer,
   createParamsBuffer,
   createStorageBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
@@ -10,7 +10,7 @@ import { runComputePasses, submit } from "../util/compute.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
 import { WGS, SPLITK_CHUNK_ROWS_DD } from "../util/constants.mjs";
 import { gatherStridedPass, worthPackingDD } from "../util/strided.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
@@ -149,7 +149,6 @@ export async function dtrmv(
   let xHiPacked = null;
   let xLoPacked = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (AIsGpu) {
@@ -315,10 +314,7 @@ export async function dtrmv(
     const { commandEncoder, ts } = runComputePasses(device, passes);
     readHiBuffer = yIsGpu
       ? null
-      : stageReadback(device, commandEncoder, yHiBuffer);
-    readLoBuffer = yIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, yLoBuffer);
+      : stageReadbackPair(device, commandEncoder, yHiBuffer, yLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -329,10 +325,8 @@ export async function dtrmv(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, y);
     if (gpuTimeMs !== undefined) return { y: result, gpuTimeMs };
     return { y: result };
@@ -350,6 +344,5 @@ export async function dtrmv(
     for (const p of [xHiPacked, xLoPacked])
       if (p) destroyBuffers(p.buffer, p.params);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

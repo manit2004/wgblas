@@ -1,13 +1,13 @@
 import {
   uploadBuffer,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePasses, submit } from "../util/compute.mjs";
 import { gatherStridedPass, worthPackingDD } from "../util/strided.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
@@ -129,7 +129,6 @@ export async function dger(
   let yHiPacked = null;
   let yLoPacked = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (xIsGpu) {
@@ -201,10 +200,7 @@ export async function dger(
     ]);
     readHiBuffer = AIsGpu
       ? null
-      : stageReadback(device, commandEncoder, AHiBuffer);
-    readLoBuffer = AIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, ALoBuffer);
+      : stageReadbackPair(device, commandEncoder, AHiBuffer, ALoBuffer);
 
     submit(device, commandEncoder);
 
@@ -215,10 +211,8 @@ export async function dger(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, A);
     if (gpuTimeMs !== undefined) return { A: result, gpuTimeMs };
     return { A: result };
@@ -233,6 +227,5 @@ export async function dger(
     if (!AIsGpu && ALoBuffer) destroyBuffers(ALoBuffer);
     if (paramsBuffer) destroyBuffers(paramsBuffer);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

@@ -2,12 +2,12 @@ import {
   uploadBuffer,
   createParamsBuffer,
   createStorageBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePasses, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
@@ -168,7 +168,6 @@ export async function dgemv(
   let partialLoBuffer = null;
   let reduceParams = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
   let scale = null;
 
   try {
@@ -323,10 +322,7 @@ export async function dgemv(
     const { commandEncoder, ts } = runComputePasses(device, passes);
     readHiBuffer = yIsGpu
       ? null
-      : stageReadback(device, commandEncoder, yHiBuffer);
-    readLoBuffer = yIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, yLoBuffer);
+      : stageReadbackPair(device, commandEncoder, yHiBuffer, yLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -337,10 +333,8 @@ export async function dgemv(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, y);
     if (gpuTimeMs !== undefined) return { y: result, gpuTimeMs };
     return { y: result };
@@ -356,7 +350,6 @@ export async function dgemv(
     if (partialLoBuffer) destroyBuffers(partialLoBuffer);
     if (reduceParams) destroyBuffers(reduceParams);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
     if (scale) destroyBuffers(...scale.buffers);
   }
 }

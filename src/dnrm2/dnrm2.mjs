@@ -3,13 +3,13 @@ import {
   createStorageBuffer,
   createParamsBuffer,
   createResultBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePasses, submit } from "../util/compute.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuVector } from "../classes/GpuVector.mjs";
 import { splitDoubleDouble, mergeDoubleDouble } from "../util/f64.mjs";
@@ -66,7 +66,6 @@ export async function dnrm2(device, n, x, incx) {
   let resultLoBuffer = null;
   let paramsBuffer = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (xIsGpu) {
@@ -113,20 +112,21 @@ export async function dnrm2(device, n, x, incx) {
       { pipeline: pipelineMain, bindGroup: bgMain, workgroups: 2 * WGS },
       { pipeline: pipelineReduce, bindGroup: bgReduce, workgroups: 1 },
     ]);
-    readHiBuffer = stageReadback(device, encoder, resultHiBuffer);
-    readLoBuffer = stageReadback(device, encoder, resultLoBuffer);
+    readHiBuffer = stageReadbackPair(
+      device,
+      encoder,
+      resultHiBuffer,
+      resultLoBuffer,
+    );
 
     submit(device, encoder);
 
-    const hiPromise = extractResult(readHiBuffer, Float32Array);
-    const loPromise = extractResult(readLoBuffer, Float32Array);
+    const pairPromise = extractResultPair(readHiBuffer);
     readHiBuffer = null; // ownership transferred — extractResult's own finally destroys it
-    readLoBuffer = null;
 
-    const [gpuTimeMs, hiArr, loArr] = await Promise.all([
+    const [gpuTimeMs, { hi: hiArr, lo: loArr }] = await Promise.all([
       extractTimestamp(ts),
-      hiPromise,
-      loPromise,
+      pairPromise,
     ]);
 
     // reduction/scaledSumF64.wgsl already combines the three sums into the
@@ -144,6 +144,5 @@ export async function dnrm2(device, n, x, incx) {
     if (paramsBuffer) destroyBuffers(paramsBuffer);
     // Only reached if submit(device, encoder) threw before ownership was transferred above.
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

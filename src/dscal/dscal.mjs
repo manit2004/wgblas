@@ -1,12 +1,12 @@
 import {
   uploadBuffer,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { calcWorkgroups } from "../util/workgroup.mjs";
@@ -56,7 +56,6 @@ export async function dscal(device, n, alpha, x, incx) {
   let xLoBuffer = null;
   let paramsBuffer = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (xIsGpu) {
@@ -91,10 +90,7 @@ export async function dscal(device, n, alpha, x, incx) {
     );
     readHiBuffer = xIsGpu
       ? null
-      : stageReadback(device, commandEncoder, xHiBuffer);
-    readLoBuffer = xIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, xLoBuffer);
+      : stageReadbackPair(device, commandEncoder, xHiBuffer, xLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -105,10 +101,8 @@ export async function dscal(device, n, alpha, x, incx) {
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
-    readHiBuffer = null; // extractResult already destroyed it
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
+    const { hi, lo } = await extractResultPair(readHiBuffer);
+    readHiBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, x);
     if (gpuTimeMs !== undefined) return { x: result, gpuTimeMs };
     return { x: result };
@@ -119,6 +113,5 @@ export async function dscal(device, n, alpha, x, incx) {
     // Only reached if extractTimestamp or extractResult threw before
     // clearing these — on the success path they're already null.
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

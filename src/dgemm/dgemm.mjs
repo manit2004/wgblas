@@ -4,14 +4,14 @@ import {
   createOutputBuffer,
   holdsOnlyMatrix,
   createParamsBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
   vec4ViewBinding,
   vec4Usable,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { runComputePass, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
@@ -204,7 +204,6 @@ export async function dgemm(
   let CLoBuffer = null;
   let paramsBuffer = null;
   let readHiBuffer = null;
-  let readLoBuffer = null;
 
   try {
     if (skipAB && !AIsGpu) {
@@ -306,10 +305,7 @@ export async function dgemm(
     );
     readHiBuffer = CIsGpu
       ? null
-      : stageReadback(device, commandEncoder, CHiBuffer);
-    readLoBuffer = CIsGpu
-      ? null
-      : stageReadback(device, commandEncoder, CLoBuffer);
+      : stageReadbackPair(device, commandEncoder, CHiBuffer, CLoBuffer);
 
     submit(device, commandEncoder);
 
@@ -320,10 +316,8 @@ export async function dgemm(
       return {};
     }
 
-    const hi = await extractResult(readHiBuffer, Float32Array);
+    const { hi, lo } = await extractResultPair(readHiBuffer);
     readHiBuffer = null;
-    const lo = await extractResult(readLoBuffer, Float32Array);
-    readLoBuffer = null;
     const result = mergeDoubleDoubleExact(hi, lo, C);
     if (gpuTimeMs !== undefined) return { C: result, gpuTimeMs };
     return { C: result };
@@ -339,6 +333,5 @@ export async function dgemm(
     if (!CIsGpu && CLoBuffer) destroyBuffers(CLoBuffer);
     if (paramsBuffer) destroyBuffers(paramsBuffer);
     if (readHiBuffer) destroyBuffers(readHiBuffer);
-    if (readLoBuffer) destroyBuffers(readLoBuffer);
   }
 }

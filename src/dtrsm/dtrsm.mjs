@@ -2,14 +2,14 @@ import {
   uploadBuffer,
   createParamsBuffer,
   createStorageBuffer,
-  stageReadback,
+  stageReadbackPair,
   destroyBuffers,
   vec4ViewBinding,
   vec4Usable,
 } from "../util/buffer.mjs";
 import { createBindGroup } from "../util/bindgroup.mjs";
 import { beginTimedEncoder, submit } from "../util/compute.mjs";
-import { extractResult } from "../util/result.mjs";
+import { extractResultPair } from "../util/result.mjs";
 import { resolveTimestamp, extractTimestamp } from "../util/benchmark.mjs";
 import { getPipeline } from "../util/pipeline.mjs";
 import {
@@ -204,7 +204,6 @@ export async function dtrsm(
   let CpHi = null;
   let CpLo = null;
   let readHi = null;
-  let readLo = null;
 
   const paramsBuffers = [];
   function params(entries, label) {
@@ -486,8 +485,9 @@ export async function dtrsm(
     pass.end();
 
     const ts = resolveTimestamp(device, commandEncoder, querySet);
-    readHi = BIsGpu ? null : stageReadback(device, commandEncoder, BHi);
-    readLo = BIsGpu ? null : stageReadback(device, commandEncoder, BLo);
+    readHi = BIsGpu
+      ? null
+      : stageReadbackPair(device, commandEncoder, BHi, BLo);
 
     submit(device, commandEncoder);
 
@@ -498,10 +498,8 @@ export async function dtrsm(
       return {};
     }
 
-    const hi = await extractResult(readHi, Float32Array);
+    const { hi, lo } = await extractResultPair(readHi);
     readHi = null;
-    const lo = await extractResult(readLo, Float32Array);
-    readLo = null;
     const result = mergeDoubleDoubleExact(hi, lo, B);
     if (gpuTimeMs !== undefined) return { B: result, gpuTimeMs };
     return { B: result };
@@ -509,7 +507,7 @@ export async function dtrsm(
     if (!AIsGpu) destroyBuffers(...[AHi, ALo].filter(Boolean));
     if (!BIsGpu) destroyBuffers(...[BHi, BLo].filter(Boolean));
     destroyBuffers(
-      ...[XHi, XLo, LpHi, LpLo, CpHi, CpLo, readHi, readLo].filter(Boolean),
+      ...[XHi, XLo, LpHi, LpLo, CpHi, CpLo, readHi].filter(Boolean),
     );
     destroyBuffers(paramsBuffers);
   }
