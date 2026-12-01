@@ -40,3 +40,9 @@ test-browser:
 
 test-browser-%:
 	node tests/browser/run.mjs $$(find tests/$*/src -name 'test.*.js' -o -name 'gpustorage.*.js')
+
+# A routine's test files against its dist/ module (npm run build:browser
+# first), which carries only that routine's shaders: a shader missing from
+# its entry in src/shaders/index.mjs fails here. In Chrome, as test-browser-%.
+test-browser-dist-%:
+	WGBLAS_BROWSER_DIST=1 node tests/browser/run.mjs $$(find tests/$*/src -name 'test.*.js' -o -name 'gpustorage.*.js')

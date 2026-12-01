@@ -11,6 +11,7 @@
       "import": "./index.mjs"
     },
     "./browser": "./dist/wgblas.browser.js",
+    "./browser/*": "./dist/*.js",
     "./classes/GpuVector": {
       "types": "./src/classes/GpuVector.d.mts",
       "import": "./src/classes/GpuVector.mjs"
@@ -234,7 +235,7 @@
     "src/**/*.mjs",
     "src/**/*.d.mts",
     "src/**/*.wgsl",
-    "dist/wgblas.browser.js"
+    "dist/**/*.js"
   ],
   "repository": {
     "type": "git",
@@ -353,7 +354,7 @@
   "lint-staged": {
     "*.{js,mjs,cjs}": [
       "prettier --write",
-      "eslint"
+      "eslint --no-warn-ignored"
     ]
   },
   "size-limit": [

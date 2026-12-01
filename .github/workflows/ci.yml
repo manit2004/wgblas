@@ -61,6 +61,32 @@ jobs:
       - name: Format check
         run: npx prettier --check "src/**/*.{js,mjs,cjs}" "tests/**/*.{js,mjs,cjs}" "examples/**/*.{js,mjs,cjs}" "benchmarks/**/*.{js,mjs,cjs}" "scripts/**/*.{js,mjs,cjs}" "*.{js,mjs,cjs}"
 
+  # dist/ is committed, so it has to match the source: rebuild it and fail on
+  # any difference (the build is reproducible, byte for byte).
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Rebuild the browser bundles
+        run: npm run build:browser
+
+      - name: Check dist/ is up to date
+        run: |
+          if ! git diff --exit-code --stat -- dist; then
+            echo "dist/ is stale. Run npm run build:browser and commit it."
+            exit 1
+          fi
+
   audit:
     runs-on: ubuntu-latest
     steps:

@@ -4,7 +4,7 @@
  *
  * | Script | What it does | Run by |
  * |---|---|---|
- * | `build-browser.mjs` | Bundles the library into one IIFE file, `window.wgblas` | `npm run build:browser`, `npm run docs`, `prepublishOnly` |
+ * | `build-browser.mjs` | Builds `dist/`: the whole library as one IIFE (`window.wgblas`), and an ES module per routine carrying only its shaders | `npm run build:browser`, `npm run docs`, `prepublishOnly` |
  * | `gen-sitemap.mjs` | Writes `docs/sitemap.xml` and `robots.txt`; copies site-verification files into `docs/` | `npm run docs` |
  * | `copy-docs-assets.mjs` | Puts the benchmark results viewer, a plain-script build of `benchmarks/results-reader.mjs`, and the browser test page (`docs/browser-tests/`, embedded on the `tests/browser` page) into `docs/` | `npm run docs` |
  * | `roofline.mjs` | Prints each GPU's roofline from the local results, with checks for suspect rows | by hand |
@@ -19,31 +19,43 @@
  * `main` and deploys the result to GitHub Pages; CI's link check builds it on
  * pull requests too.
  *
- * ## `build-browser.mjs` — the browser bundle
+ * ## `build-browser.mjs` — the browser builds
  *
- * Uses [esbuild](https://esbuild.github.io/) to bundle the whole library into
- * a single minified IIFE that registers `window.wgblas`.
+ * Uses [esbuild](https://esbuild.github.io/) to build the library for
+ * browsers two ways, into `dist/` (committed, and shipped in the npm
+ * package), with copies for the docs site. All of it minified; `npm run size`
+ * checks the one-script bundle against a 50 KB brotli budget.
  *
- * | Option | Value | Effect |
+ * | Output | What it is | Used by |
  * |---|---|---|
- * | Entry point | `index.mjs` (repo root) | The package's public entry — every routine, class and utility it exports |
- * | Format | `iife`, global name `wgblas` | Wraps the output in one function that assigns the exports to `window.wgblas` |
- * | Shaders | `.wgsl` loaded as text | Every shader is inlined, through `src/shaders/index.mjs`'s imports — no fetches at run time |
- * | External | `webgpu`, `fs`, `url`, `path` | The Node-only code paths, never reached in a browser |
- * | Output | `docs/wgblas.browser.js`, copied to `dist/wgblas.browser.js` | The docs site loads the first; the second is published to npm |
- * | Minified | yes | Reduces download size (`npm run size` checks it against a 50 KB brotli budget) |
+ * | `dist/wgblas.browser.js` | The whole library as one IIFE that sets `window.wgblas`: every routine, every shader | A plain `<script>` tag (`wgblas/browser`); the docs' Run buttons on a page opened from disk (`file://`), where modules can't load |
+ * | `dist/core.js` | Everything with state the modules share: `init` and its device registry, the util layer, the classes, the random generators, the shader registry | Every module below imports it, so a page has one copy: one device registry, one `GpuMatrix` class for `instanceof`, one set of pools for `cleanup()` |
+ * | `dist/<routine>.js` (49) | An ES module per routine: its own code and only its own shaders, importing the rest from `./core.js` | The `web/<routine>.html` examples, the docs' Run buttons, an app's bundler (`wgblas/browser/<routine>`) |
+ * | `dist/init.js`, `GpuVector.js`, `GpuMatrix.js`, `helpers.js` | One line each, re-exporting `init`/`cleanup`/`gpuName`, the two GPU classes, and the random generators and complex types from `./core.js` | The same |
+ * | `docs/wgblas.browser.js`, `docs/dist/` | Copies of the above | `assets/docs/runner.js` |
  *
- * The two copies serve two audiences:
+ * A routine's module carries its shaders whole, so routines that share
+ * kernels each carry their own copy (sgemm's are in the seven routines built
+ * on them): a page using sgemm and ssyrk downloads them twice. Every file
+ * keeps a fixed name, so a rebuild only changes the files whose code changed.
  *
- * - **The docs site** — `assets/docs/runner.js` loads `docs/wgblas.browser.js`
- *   so the ▶ Run buttons run every example against this build. Examples are
- *   evaluated with `eval`, where `import` statements can't run, so the runner
- *   rewrites `import { … } from "wgblas"` into a destructure of
- *   `window.wgblas` — which needs a bundle that sets a global.
- * - **Users without a bundler** — `dist/wgblas.browser.js` ships in the npm
- *   package (`files`, and the `wgblas/browser` export), so a page can load it
- *   with a plain `<script>` tag from unpkg; the examples' `web/<routine>.html`
- *   pages do exactly that.
+ * **Only a routine's shaders.** `src/shaders/index.mjs`'s `routineShaders`
+ * lists the shaders each routine's `getPipeline()` calls use. Each routine's
+ * module imports exactly those and registers them in a shared registry, which
+ * `util/pipeline.mjs` reads in place of the whole of `shaders/index.mjs`. A
+ * shader missing from a routine's entry fails with "not found in browser
+ * bundle": `make test-browser-dist-<routine>` runs a routine's tests against
+ * its module, in Chrome, to catch that.
+ *
+ * **No Node imports.** `init.mjs` (`webgpu`) and `util/pipeline.mjs` (`fs`,
+ * `url`, `path`) import Node modules on paths a browser never takes. The
+ * one-script bundle leaves them external; the ES modules replace them with a
+ * stub that throws if ever loaded, so an app's bundler has nothing Node-only
+ * to resolve.
+ *
+ * **Reproducible.** The same source builds the same bytes, so CI rebuilds
+ * `dist/` and fails if the committed copy differs: run
+ * `npm run build:browser` and commit `dist/` with any change to `src/`.
  *
  * ## `gen-sitemap.mjs` — sitemap and site-verification files
  *
