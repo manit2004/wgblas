@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>idamax — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, idamax, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { idamax } from "https://unpkg.com/wgblas/dist/idamax.js";
 
       (async () => {
         const device = await init();

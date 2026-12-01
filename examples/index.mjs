@@ -31,8 +31,9 @@
  * in the docs is always the code in this folder, never a hand-copied
  * duplicate. On the docs site,
  * `assets/docs/runner.js` makes each one live: the JS variants get a ▶ Run
- * button that runs them against the site's own `wgblas.browser.js`, and the
- * HTML page renders in an editable `<iframe>` preview.
+ * button that runs them against the site's own ES modules (`docs/dist/`,
+ * fetching only the routines an example imports), and the HTML page renders
+ * in an editable `<iframe>` preview.
  *
  * ## The Cleanup Guard
  *
@@ -52,12 +53,17 @@
  *
  * ## The HTML Pages Load the Published Release
  *
- * Each `web/<routine>.html` loads `wgblas` from unpkg
- * (`https://unpkg.com/wgblas/dist/wgblas.browser.js`), the latest version
- * published to npm — not this checkout. They show what a user gets from a
- * `<script>` tag, so local changes to `src/` don't reach them until a
- * release; use the Node examples (or the docs site built with
- * `npm run docs`, which runs against the local bundle) to try local changes.
+ * Each `web/<routine>.html` is a `<script type="module">` that imports what
+ * it uses from unpkg, one module each: `https://unpkg.com/wgblas/dist/init.js`
+ * for `init` and `cleanup`, and the routine's own `dist/<routine>.js`, which
+ * carries only that routine's shaders (`dist/helpers.js` too for cscal's
+ * complex types). unpkg serves the latest version published to npm — not
+ * this checkout — so they show what a user gets, and local changes to `src/`
+ * don't reach them on their own until a release. Two things point them at
+ * a local build instead: the docs site's preview swaps unpkg for its own
+ * `dist/`, and `make example-<routine>-web` serves them through Vite with
+ * unpkg swapped for this checkout's `dist/` (`vite.config.mjs`). Either way,
+ * run `npm run build:browser` first to see a change to `src/`.
  *
  * ## Make Commands
  *

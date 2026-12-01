@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>sger — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, sger, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { sger } from "https://unpkg.com/wgblas/dist/sger.js";
 
       (async () => {
         const device = await init();
