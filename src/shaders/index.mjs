@@ -337,6 +337,11 @@ routineShaders.ssymm = { sgemm_small, sgemm_large, symmetrize };
 import triangularize from "./triangularize.wgsl";
 routineShaders.strmm = { sgemm_small, sgemm_large, triangularize };
 
+// The f64 pair: dgemm's kernel, and the same symmetrize/triangularize passes,
+// run once per double-double half.
+routineShaders.dsymm = { ...routineShaders.dgemm, symmetrize };
+routineShaders.dtrmm = { ...routineShaders.dgemm, triangularize };
+
 import blockTransfer from "./block_transfer.wgsl";
 routineShaders.strsm = {
   strsv_invert_block,
