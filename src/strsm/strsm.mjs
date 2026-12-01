@@ -169,7 +169,7 @@ function encodeGemm(
 // SUBSTITUTION_MAX_BLOCKS blocks: strsm_small solves each block in place on
 // B, then a gemm does the trailing update (two dispatches per block). More:
 // strsv_invert_block inverts every block up front, then apply gemm, scatter
-// (block_transfer.wgsl) and update gemm per block — or, for a large order and
+// (block_transfer.wesl) and update gemm per block — or, for a large order and
 // a wide B (RECURSIVE_MIN_ORDER, RECURSIVE_MIN_RHS), a recursive solve over
 // the blocks whose updates are a few deep gemms. The gemms address B and A in
 // place through element offsets.
@@ -356,7 +356,7 @@ export async function strsm(
       );
 
     // Substitution solve of one diagonal block, in place on B through views
-    // (see strsm_small.wgsl); xLd > 0 also leaves a packed copy in Xblock.
+    // (see strsm_small.wesl); xLd > 0 also leaves a packed copy in Xblock.
     const solve = (Av, Bv2, order, alphaS, xLd) => {
       const solveParams = params(
         [

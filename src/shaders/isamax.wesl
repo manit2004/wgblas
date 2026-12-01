@@ -1,5 +1,5 @@
 // isamax: returns index of element with largest absolute value
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/argmax.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/argmax.wesl.
 
 @group(0) @binding(0) var<storage, read>       x:            array<f32>;
 @group(0) @binding(1) var<storage, read_write> partials_val: array<f32>;

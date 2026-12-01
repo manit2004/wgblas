@@ -1,6 +1,6 @@
-// scaledSum reduction: collapses snrm2.wgsl's 2*WGS (big, medium, small)
+// scaledSum reduction: collapses snrm2.wesl's 2*WGS (big, medium, small)
 // partials into the final norm. The partials merge by plain addition (their
-// scales are fixed powers of two — see snrm2.wgsl), then the three sums are
+// scales are fixed powers of two — see snrm2.wesl), then the three sums are
 // combined exactly as LAPACK 3.10's snrm2 does: big dominates if present
 // (medium folded in at big's scale); otherwise small and medium meet
 // through their square roots, so neither has to be rescaled into the
@@ -13,8 +13,8 @@
 
 const WGS: u32 = 64;
 
-const SSML: f32 = 0x1p75f;  // must match snrm2.wgsl
-const SBIG: f32 = 0x1p-76f; // must match snrm2.wgsl
+const SSML: f32 = 0x1p75f;  // must match snrm2.wesl
+const SBIG: f32 = 0x1p-76f; // must match snrm2.wesl
 const SBIG_SQ_EXP: i32 = -152; // log2(SBIG²)
 
 // NaN test on the bit pattern: `v != v` can be folded away by a shader

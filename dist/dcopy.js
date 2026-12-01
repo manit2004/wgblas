@@ -5,7 +5,7 @@ import{shaderSources as C}from"./core.js";var G=`
 // arithmetic at all \u2014 so (unlike dscal/daxpy/ddot) this needs no
 // ddMulProtected/ddAddProtected renormalizing barrier, and so no
 // ragged-tail-with-barrier split; a plain grid-stride loop is safe, same
-// shape as scopy.wgsl itself.
+// shape as scopy.wesl itself.
 @group(0) @binding(0) var<storage, read> xHi: array<f32>;
 
 @group(0) @binding(1) var<storage, read> xLo: array<f32>;

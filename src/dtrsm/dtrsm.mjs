@@ -39,7 +39,7 @@ const at = (v, r, c) => ({ ...v, off: v.off + r * v.rs + c * v.cs });
 // pass: dtrsm_small.wesl solves each diagonal block in place on B (a single
 // dispatch when the order fits one block), then the trailing update
 // subtracts the block's contribution from the rows still to solve. That
-// update is dgemm_small on packed copies — block_transfer.wgsl gathers the
+// update is dgemm_small on packed copies — block_transfer.wesl gathers the
 // panel of op(A) and the remaining rows of B (Hi and Lo halves alike: moving
 // values is exact) and scatters the rows back — since dgemm_small, unlike
 // sgemm, can't address operands at an offset. No explicit block inverses

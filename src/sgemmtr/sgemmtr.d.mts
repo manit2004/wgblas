@@ -7,7 +7,7 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * written (`'lower'`: `col <= row`, `'upper'`: `col >= row`; C need not be
  * square — the test applies over the full m×n grid).
  *
- * Same kernels as `sgemm` (`sgemm_small.wgsl`/`sgemm_large.wgsl`, `uplo`
+ * Same kernels as `sgemm` (`sgemm_small.wesl`/`sgemm_large.wesl`, `uplo`
  * param), with the final output write masked to one triangle and tiles wholly
  * outside it skipped.
  *

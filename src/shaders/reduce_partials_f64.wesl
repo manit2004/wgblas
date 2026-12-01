@@ -1,5 +1,5 @@
 // reduce_partials_f64: y[i] = alpha * Σ_c partial[c*n + i] + beta * y[i],
-// double-double (Dekker) f64 emulation of reduce_partials.wgsl — the second
+// double-double (Dekker) f64 emulation of reduce_partials.wesl — the second
 // pass for the split-K f64 Level 2 kernels (dgemv_t). Partials and y are
 // (hi, lo) f32 pairs; reads are coalesced across i.
 //

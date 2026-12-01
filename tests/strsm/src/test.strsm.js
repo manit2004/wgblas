@@ -265,7 +265,7 @@ test("strsm zero-dimension (regression)", async (t) => {
 });
 
 // aOrder <= BLOCK_SIZE runs the single-dispatch substitution kernel
-// (strsm_small.wgsl): RHS_PER_WG right-hand sides per workgroup, a reversed
+// (strsm_small.wesl): RHS_PER_WG right-hand sides per workgroup, a reversed
 // system for the effectively-upper cases, rows in chunks of 4. Orders 64
 // (the cap), 37 (a ragged last chunk) and 1, with otherLen 7 and 70 — not
 // multiples of 4, so the last workgroup is partly empty — every side, uplo,

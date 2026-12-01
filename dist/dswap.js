@@ -5,7 +5,7 @@ import{shaderSources as K}from"./core.js";var A=`
 // at all \u2014 so (unlike dscal/daxpy/ddot) this needs no
 // ddMulProtected/ddAddProtected renormalizing barrier, and so no
 // ragged-tail-with-barrier split; a plain grid-stride loop is safe, same
-// shape as sswap.wgsl itself.
+// shape as sswap.wesl itself.
 @group(0) @binding(0) var<storage, read_write> xHi: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> xLo: array<f32>;

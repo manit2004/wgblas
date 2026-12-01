@@ -1,5 +1,5 @@
 // Double-double gives ~48 mantissa bits, not f64's 53, so the working epsilon
-// for a daxpy result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wgsl.
+// for a daxpy result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wesl.
 const eps = 2 ** -48;
 
 // Forward error bound for daxpy: eps * (|alpha * x_i| + |y_i|) — same shape

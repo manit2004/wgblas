@@ -1,10 +1,10 @@
 import{shaderSources as te}from"./core.js";var tr=`
 
 // sgemm_small: C = alpha * op(A) * op(B) + beta * C \u2014 small-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wesl).
 // BM=BN=32, BK=8, TM=TN=2 \u2014 wins over the large tile below a 6x6=36
 // workgroup grid of 64-tiles, where the large tile doesn't have enough
-// workgroups to fill the GPU. Same structure as sgemm_large.wgsl (2D
+// workgroups to fill the GPU. Same structure as sgemm_large.wesl (2D
 // register-blocked, shared-memory-tiled), just smaller.
 //
 // A and B are bound twice \u2014 scalar array<f32> and array<vec4<f32>> views of
@@ -330,7 +330,7 @@ fn termOf(p: f32, k: u32, row: u32) -> f32 {
 }`;var lr=`
 
 // sgemm_large: C = alpha * op(A) * op(B) + beta * C \u2014 large-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wesl).
 // BM=BN=64, BK=8, TM=8, TN=4 (128 threads/workgroup) \u2014 the kernel 9
 // autotuning winner (temp/autotune_sweep.mjs, temp/gen_sweep_kernel.mjs,
 // swept BM/BN/BK/TM/TN and warp-tiled variants), +69% over the old BM=32

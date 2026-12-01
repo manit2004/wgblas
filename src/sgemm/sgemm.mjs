@@ -113,7 +113,7 @@ export async function sgemm(
   const skipAB = alpha === 0;
 
   // Tile choice
-  // Shape-based auto-select — see sgemm_small.wgsl/sgemm_large.wgsl.
+  // Shape-based auto-select — see sgemm_small.wesl/sgemm_large.wesl.
   const largeWgX = Math.ceil(n / BN_LARGE);
   const largeWgY = Math.ceil(m / BM_LARGE);
   // Large tiles only where they won this device's one-time measurement —

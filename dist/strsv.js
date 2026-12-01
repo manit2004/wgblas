@@ -3,7 +3,7 @@ import{shaderSources as Re}from"./core.js";var ee=`
 // strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE \xD7
 // BLOCK_SIZE diagonal block of op(A), one workgroup per block (dispatch
 // x = numBlocks), writing each to a dense COLUMN-major scratch region of
-// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wgsl's matvec then reads each
+// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wesl's matvec then reads each
 // column coalesced across its lanes.
 // Shared by strsv and strsm.
 //
@@ -26,7 +26,7 @@ import{shaderSources as Re}from"./core.js";var ee=`
 // XOR-swizzled (see \`at\`) so both row and column walks are conflict-free.
 //
 // Every row of a column is written, the structural zeros as literal 0 \u2014
-// strsv_step.wgsl's and strsm's dense matvecs depend on that.
+// strsv_step.wesl's and strsm's dense matvecs depend on that.
 @group(0) @binding(0) var<storage, read> A: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> Ainv: array<f32>;
@@ -232,7 +232,7 @@ fn colRowDot(c: u32, r: u32, k0: u32, k1: u32) -> f32 {
 // The old apply pass solved the block (Ainv \xB7 x_block) in one workgroup and
 // the update pass then read the solution back from x. Here every workgroup
 // solves the block itself (a 64\xD764 matvec against the inverse from
-// strsv_invert_block.wgsl), then subtracts its contribution from its own
+// strsv_invert_block.wesl), then subtracts its contribution from its own
 // tile of TILE_ROWS remaining rows. The solution is written to \`sol\`, not x:
 // other workgroups are still reading this block's unsolved values from x in
 // the same dispatch. strsv.mjs copies sol into x after the last block.
@@ -263,7 +263,7 @@ struct Params {
   blockEnd: u32, // exclusive
   rangeStart: u32, // first remaining row this block updates
   rowCount: u32, // number of remaining rows (0 for the last block)
-  presolved: u32, // 1 = block already solved into sol (strsm_small.wgsl): update only
+  presolved: u32, // 1 = block already solved into sol (strsm_small.wesl): update only
 }
 
 
@@ -404,7 +404,7 @@ fn isZeroBits(v: f32) -> bool {
 }`;var te=`
 
 // scatter_strided: dst[i * inc] = src[i], i < n \u2014 the inverse of
-// gather_strided.wgsl. strsv uses it to copy the contiguous solution
+// gather_strided.wesl. strsv uses it to copy the contiguous solution
 // buffer back into a possibly strided x, leaving the stride gaps untouched.
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 
@@ -441,7 +441,7 @@ const WGS: u32 = 64u;
 // chunk instead of per row (each barrier step cost ~0.2 \xB5s, the rows'
 // dependency chain dominated).
 // An effectively-upper system is reversed into a lower one first (J\xB7U\xB7J,
-// as in strsv_invert_block.wgsl), so the loop always runs forward.
+// as in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // op(A) is staged as a column-packed lower triangle, so step j's reads \u2014
 // column j, rows below it, one per lane \u2014 are contiguous and conflict-free.

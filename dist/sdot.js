@@ -1,7 +1,7 @@
 import{shaderSources as O}from"./core.js";var x=`
 
 // sdot: result = sum(x[i] * y[i])
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read> y: array<f32>;

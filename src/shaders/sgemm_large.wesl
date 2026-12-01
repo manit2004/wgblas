@@ -1,29 +1,34 @@
-// sgemm_small: C = alpha * op(A) * op(B) + beta * C — small-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wgsl).
-// BM=BN=32, BK=8, TM=TN=2 — wins over the large tile below a 6x6=36
-// workgroup grid of 64-tiles, where the large tile doesn't have enough
-// workgroups to fill the GPU. Same structure as sgemm_large.wgsl (2D
-// register-blocked, shared-memory-tiled), just smaller.
+// sgemm_large: C = alpha * op(A) * op(B) + beta * C — large-tile half of
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wesl).
+// BM=BN=64, BK=8, TM=8, TN=4 (128 threads/workgroup) — the kernel 9
+// autotuning winner (temp/autotune_sweep.mjs, temp/gen_sweep_kernel.mjs,
+// swept BM/BN/BK/TM/TN and warp-tiled variants), +69% over the old BM=32
+// single-tier baseline at n=512, +84% at n=1024. But BM=64 loses to BM=32
+// below a 6x6=36 workgroup grid (not enough workgroups to fill the GPU at
+// that tile size), hence the two-tier split rather than one global config.
+// Its TM×TN = 32 accumulators per thread can overflow a GPU's registers (an
+// Intel Iris Xe under Mesa ANV: 296 spills, 1,011 fills, ~13× slower than
+// sgemm_small), so each device times both kernels once and uses this one
+// only where it's faster (util/tiles.mjs).
 //
 // A and B are bound twice — scalar array<f32> and array<vec4<f32>> views of
 // the same GPUBuffer (see vec4ViewBinding) — so each tile load can issue
 // 16-byte vector reads along op(A)/op(B)'s contiguous dimension when the
 // stride allows it (stride % 4 == 0 keeps every row base 16-byte aligned).
-// NUM_THREADS (256) exceeds some small-tile load shapes, so the vectorized
-// paths whose lane count doesn't tile exactly guard their As/Bs stores.
-//
-// col mapped to gid.x for coalesced B/C access (row-major: col contiguous).
+// Odd-stride operands take the scalar path; both paths zero-fill
+// out-of-bounds components identically. Transposed A is staged k-major
+// in As ([BK][BM]) so its loads coalesce and its stores don't bank-conflict.
 
-const BM: u32 = 32u;
-const BN: u32 = 32u;
+const BM: u32 = 64u;
+const BN: u32 = 64u;
 const BK: u32 = 8u;
-const TM: u32 = 2u;
-const TN: u32 = 2u;
+const TM: u32 = 8u;
+const TN: u32 = 4u;
 const THREADS_X: u32 = BN / TN;
 const THREADS_Y: u32 = BM / TM;
-const NUM_THREADS: u32 = THREADS_X * THREADS_Y; // 256
-const STRIDE_A: u32 = NUM_THREADS / BK;
-const STRIDE_B: u32 = NUM_THREADS / BN;
+const NUM_THREADS: u32 = THREADS_X * THREADS_Y; // 128
+const STRIDE_A: u32 = NUM_THREADS / BK; // rows of As covered per load-loop step
+const STRIDE_B: u32 = NUM_THREADS / BN; // rows of Bs covered per load-loop step
 
 @group(0) @binding(0) var<storage, read>       A:  array<f32>;
 @group(0) @binding(1) var<storage, read>       A4: array<vec4<f32>>;
@@ -83,6 +88,8 @@ fn main(
   let threadCol = lid.x;
   let threadRow = lid.y;
 
+  // Load indices, independent of the compute thread shape — a loop since
+  // NUM_THREADS doesn't match the tile size 1:1 at this config.
   let innerRowA = tid / BK;
   let innerColA = tid % BK;
   let innerRowB = tid / BN;
@@ -110,44 +117,40 @@ fn main(
     // ── Load the BM×BK A tile into As (vectorized along op(A)'s fast dim
     // when lda allows; every branch here is dispatch-uniform) ──
     if (params.useVecA == 1u && params.transA == 0u) {
-      // No-transpose: columns contiguous, one vec4 per thread. NUM_THREADS
-      // spans BM/4×(BK/4) several times over — guard the store.
+      // No-transpose: columns contiguous. Each thread loads one vec4 of 4
+      // columns; 64 rows × 2 column-lanes = NUM_THREADS exactly, single pass.
       let r4 = tid / (BK / 4u);
       let c4 = tid % (BK / 4u);
-      if (r4 < BM) {
-        let gRow = blockRow + r4;
-        let gCol = t * BK + c4 * 4u;
-        var v = A4[(params.offA + gRow * params.lda + gCol) / 4u];
-        let rowOK = gRow < params.m;
-        v.x = select(0.0, v.x, rowOK &&  gCol            < params.k);
-        v.y = select(0.0, v.y, rowOK && (gCol + 1u) < params.k);
-        v.z = select(0.0, v.z, rowOK && (gCol + 2u) < params.k);
-        v.w = select(0.0, v.w, rowOK && (gCol + 3u) < params.k);
-        As[r4 * BK + c4 * 4u]      = v.x;
-        As[r4 * BK + c4 * 4u + 1u] = v.y;
-        As[r4 * BK + c4 * 4u + 2u] = v.z;
-        As[r4 * BK + c4 * 4u + 3u] = v.w;
-      }
+      let gRow = blockRow + r4;
+      let gCol = t * BK + c4 * 4u;
+      var v = A4[(params.offA + gRow * params.lda + gCol) / 4u];
+      let rowOK = gRow < params.m;
+      v.x = select(0.0, v.x, rowOK &&  gCol            < params.k);
+      v.y = select(0.0, v.y, rowOK && (gCol + 1u) < params.k);
+      v.z = select(0.0, v.z, rowOK && (gCol + 2u) < params.k);
+      v.w = select(0.0, v.w, rowOK && (gCol + 3u) < params.k);
+      As[r4 * BK + c4 * 4u]      = v.x;
+      As[r4 * BK + c4 * 4u + 1u] = v.y;
+      As[r4 * BK + c4 * 4u + 2u] = v.z;
+      As[r4 * BK + c4 * 4u + 3u] = v.w;
     } else if (params.useVecA == 1u && params.transA != 0u) {
-      // Transpose: rows contiguous within a column. NUM_THREADS over-spans
-      // the BK-column tile — guard the store. Stored k-major, so a warp's
-      // stores land on consecutive words.
+      // Transpose: rows contiguous within a column. Each thread loads one
+      // vec4 of 4 rows; 16 row-lanes × 8 columns = NUM_THREADS, single pass.
+      // Stored k-major, so a warp's stores land on consecutive words.
       let r4 = tid % (BM / 4u);
       let c  = tid / (BM / 4u);
-      if (c < BK) {
-        let gRow = blockRow + r4 * 4u;
-        let gCol = t * BK + c;
-        var v = A4[(params.offA + gCol * params.lda + gRow) / 4u];
-        let colOK = gCol < params.k;
-        v.x = select(0.0, v.x, colOK &&  gRow            < params.m);
-        v.y = select(0.0, v.y, colOK && (gRow + 1u) < params.m);
-        v.z = select(0.0, v.z, colOK && (gRow + 2u) < params.m);
-        v.w = select(0.0, v.w, colOK && (gRow + 3u) < params.m);
-        As[c * BM + r4 * 4u] = v.x;
-        As[c * BM + r4 * 4u + 1u] = v.y;
-        As[c * BM + r4 * 4u + 2u] = v.z;
-        As[c * BM + r4 * 4u + 3u] = v.w;
-      }
+      let gRow = blockRow + r4 * 4u;
+      let gCol = t * BK + c;
+      var v = A4[(params.offA + gCol * params.lda + gRow) / 4u];
+      let colOK = gCol < params.k;
+      v.x = select(0.0, v.x, colOK &&  gRow            < params.m);
+      v.y = select(0.0, v.y, colOK && (gRow + 1u) < params.m);
+      v.z = select(0.0, v.z, colOK && (gRow + 2u) < params.m);
+      v.w = select(0.0, v.w, colOK && (gRow + 3u) < params.m);
+      As[c * BM + r4 * 4u] = v.x;
+      As[c * BM + r4 * 4u + 1u] = v.y;
+      As[c * BM + r4 * 4u + 2u] = v.z;
+      As[c * BM + r4 * 4u + 3u] = v.w;
     } else if (params.transA == 0u) {
       // Scalar fallback, no-transpose: odd stride.
       for (var loadOffset = 0u; loadOffset < BM; loadOffset += STRIDE_A) {
@@ -169,43 +172,39 @@ fn main(
 
     // ── Load the BK×BN B tile into Bs ──
     if (params.useVecB == 1u && params.transB == 0u) {
-      // No-transpose: columns contiguous, one vec4 per thread. NUM_THREADS
-      // over-spans the BK-row tile — guard the store.
+      // No-transpose: columns contiguous. 8 rows × 16 column-lanes cover the
+      // tile in one pass (BK = NUM_THREADS / (BN/4)).
       let r  = tid / (BN / 4u);
       let c4 = tid % (BN / 4u);
-      if (r < BK) {
-        let gRow = t * BK + r;
-        let gCol = blockCol + c4 * 4u;
-        var v = B4[(params.offB + gRow * params.ldb + gCol) / 4u];
-        let rowOK = gRow < params.k;
-        v.x = select(0.0, v.x, rowOK &&  gCol            < params.n);
-        v.y = select(0.0, v.y, rowOK && (gCol + 1u) < params.n);
-        v.z = select(0.0, v.z, rowOK && (gCol + 2u) < params.n);
-        v.w = select(0.0, v.w, rowOK && (gCol + 3u) < params.n);
-        Bs[r * BN + c4 * 4u]      = v.x;
-        Bs[r * BN + c4 * 4u + 1u] = v.y;
-        Bs[r * BN + c4 * 4u + 2u] = v.z;
-        Bs[r * BN + c4 * 4u + 3u] = v.w;
-      }
+      let gRow = t * BK + r;
+      let gCol = blockCol + c4 * 4u;
+      var v = B4[(params.offB + gRow * params.ldb + gCol) / 4u];
+      let rowOK = gRow < params.k;
+      v.x = select(0.0, v.x, rowOK &&  gCol            < params.n);
+      v.y = select(0.0, v.y, rowOK && (gCol + 1u) < params.n);
+      v.z = select(0.0, v.z, rowOK && (gCol + 2u) < params.n);
+      v.w = select(0.0, v.w, rowOK && (gCol + 3u) < params.n);
+      Bs[r * BN + c4 * 4u]      = v.x;
+      Bs[r * BN + c4 * 4u + 1u] = v.y;
+      Bs[r * BN + c4 * 4u + 2u] = v.z;
+      Bs[r * BN + c4 * 4u + 3u] = v.w;
     } else if (params.useVecB == 1u && params.transB != 0u) {
-      // Transpose: rows contiguous within a column, one vec4 per thread —
-      // NUM_THREADS over-spans the 32-column tile, so guard the store.
+      // Transpose: rows contiguous within a column. 2 row-lanes × 64 columns
+      // cover the tile in one pass (BN = NUM_THREADS / (BK/4)).
       let r4 = tid % (BK / 4u);
       let c  = tid / (BK / 4u);
-      if (c < BN) {
-        let gRow = t * BK + r4 * 4u;
-        let gCol = blockCol + c;
-        var v = B4[(params.offB + gCol * params.ldb + gRow) / 4u];
-        let colOK = gCol < params.n;
-        v.x = select(0.0, v.x, colOK &&  gRow            < params.k);
-        v.y = select(0.0, v.y, colOK && (gRow + 1u) < params.k);
-        v.z = select(0.0, v.z, colOK && (gRow + 2u) < params.k);
-        v.w = select(0.0, v.w, colOK && (gRow + 3u) < params.k);
-        Bs[(r4 * 4u) * BN + c]     = v.x;
-        Bs[(r4 * 4u + 1u) * BN + c] = v.y;
-        Bs[(r4 * 4u + 2u) * BN + c] = v.z;
-        Bs[(r4 * 4u + 3u) * BN + c] = v.w;
-      }
+      let gRow = t * BK + r4 * 4u;
+      let gCol = blockCol + c;
+      var v = B4[(params.offB + gCol * params.ldb + gRow) / 4u];
+      let colOK = gCol < params.n;
+      v.x = select(0.0, v.x, colOK &&  gRow            < params.k);
+      v.y = select(0.0, v.y, colOK && (gRow + 1u) < params.k);
+      v.z = select(0.0, v.z, colOK && (gRow + 2u) < params.k);
+      v.w = select(0.0, v.w, colOK && (gRow + 3u) < params.k);
+      Bs[(r4 * 4u) * BN + c]     = v.x;
+      Bs[(r4 * 4u + 1u) * BN + c] = v.y;
+      Bs[(r4 * 4u + 2u) * BN + c] = v.z;
+      Bs[(r4 * 4u + 3u) * BN + c] = v.w;
     } else {
       // Scalar fallback.
       for (var loadOffset = 0u; loadOffset < BK; loadOffset += STRIDE_B) {

@@ -46,7 +46,7 @@ const WGS: u32 = 64;
 const PARTIAL_LEN: u32 = 7;
 
 // Thresholds and scales (powers of two) — see the header for the DD-specific
-// small side; TBIG/SBIG are snrm2.wgsl's.
+// small side; TBIG/SBIG are snrm2.wesl's.
 const TSML: f32 = 0x1p-38f;
 const TBIG: f32 = 0x1p50f;
 const SSML: f32 = 0x1p64f;

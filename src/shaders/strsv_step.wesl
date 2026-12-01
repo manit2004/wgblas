@@ -5,7 +5,7 @@
 // The old apply pass solved the block (Ainv · x_block) in one workgroup and
 // the update pass then read the solution back from x. Here every workgroup
 // solves the block itself (a 64×64 matvec against the inverse from
-// strsv_invert_block.wgsl), then subtracts its contribution from its own
+// strsv_invert_block.wesl), then subtracts its contribution from its own
 // tile of TILE_ROWS remaining rows. The solution is written to `sol`, not x:
 // other workgroups are still reading this block's unsolved values from x in
 // the same dispatch. strsv.mjs copies sol into x after the last block.
@@ -34,7 +34,7 @@ struct Params {
   blockEnd:   u32,  // exclusive
   rangeStart: u32,  // first remaining row this block updates
   rowCount:   u32,  // number of remaining rows (0 for the last block)
-  presolved:  u32,  // 1 = block already solved into sol (strsm_small.wgsl): update only
+  presolved:  u32,  // 1 = block already solved into sol (strsm_small.wesl): update only
 }
 
 @group(0) @binding(4) var<uniform> params: Params;

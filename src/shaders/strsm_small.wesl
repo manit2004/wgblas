@@ -13,7 +13,7 @@
 // chunk instead of per row (each barrier step cost ~0.2 µs, the rows'
 // dependency chain dominated).
 // An effectively-upper system is reversed into a lower one first (J·U·J,
-// as in strsv_invert_block.wgsl), so the loop always runs forward.
+// as in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // op(A) is staged as a column-packed lower triangle, so step j's reads —
 // column j, rows below it, one per lane — are contiguous and conflict-free.

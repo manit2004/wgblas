@@ -1,7 +1,7 @@
 // strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE ×
 // BLOCK_SIZE diagonal block of op(A), one workgroup per block (dispatch
 // x = numBlocks), writing each to a dense COLUMN-major scratch region of
-// Ainv (inv[r][c] at c*64 + r) — strsv_step.wgsl's matvec then reads each
+// Ainv (inv[r][c] at c*64 + r) — strsv_step.wesl's matvec then reads each
 // column coalesced across its lanes.
 // Shared by strsv and strsm.
 //
@@ -24,7 +24,7 @@
 // XOR-swizzled (see `at`) so both row and column walks are conflict-free.
 //
 // Every row of a column is written, the structural zeros as literal 0 —
-// strsv_step.wgsl's and strsm's dense matvecs depend on that.
+// strsv_step.wesl's and strsm's dense matvecs depend on that.
 
 @group(0) @binding(0) var<storage, read>       A: array<f32>;
 @group(0) @binding(1) var<storage, read_write> Ainv: array<f32>;

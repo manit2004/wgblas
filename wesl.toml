@@ -3,4 +3,4 @@
 # wesl-link) as for src/shaders/link.mjs, which links with the same root.
 edition = "2026_pre"
 root = "./src/shaders"
-include = ["./src/shaders/**/*.w[eg]sl"]
+include = ["./src/shaders/**/*.wesl"]

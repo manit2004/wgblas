@@ -105,7 +105,7 @@ export async function ssymv(
   const scaleOnly = alpha === 0;
 
   // Two passes: tiled partial sums over the stored triangle, then a reduce
-  // that applies alpha/beta — see ssymv.wgsl.
+  // that applies alpha/beta — see ssymv.wesl.
   const pipeline = scaleOnly ? null : await getPipeline(device, "ssymv");
   const reducePipeline = scaleOnly
     ? null

@@ -14,9 +14,9 @@ import{shaderSources as C}from"./core.js";var x=`
 // or data-dependent rescaling (the running-max SLASSQ update this replaced
 // divided on every element and made the kernel compute-bound), and partials
 // merge by plain addition \u2014 the same 4-way-ILP + tree-reduction shape as
-// sasum. reduction/scaledSum.wgsl adds the partials and combines the three
+// sasum. reduction/scaledSum.wesl adds the partials and combines the three
 // sums into the norm.
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> partials: array<f32>; // 3 per workgroup: big, medium, small
@@ -86,9 +86,9 @@ var<workgroup> tile: array<vec3f, 64>;
   }
 }`;var b=`
 
-// scaledSum reduction: collapses snrm2.wgsl's 2*WGS (big, medium, small)
+// scaledSum reduction: collapses snrm2.wesl's 2*WGS (big, medium, small)
 // partials into the final norm. The partials merge by plain addition (their
-// scales are fixed powers of two \u2014 see snrm2.wgsl), then the three sums are
+// scales are fixed powers of two \u2014 see snrm2.wesl), then the three sums are
 // combined exactly as LAPACK 3.10's snrm2 does: big dominates if present
 // (medium folded in at big's scale); otherwise small and medium meet
 // through their square roots, so neither has to be rescaled into the
@@ -101,9 +101,9 @@ var<workgroup> tile: array<vec3f, 64>;
 
 const WGS: u32 = 64;
 
-const SSML: f32 = 0x1p75f; // must match snrm2.wgsl
+const SSML: f32 = 0x1p75f; // must match snrm2.wesl
 
-const SBIG: f32 = 0x1p-76f; // must match snrm2.wgsl
+const SBIG: f32 = 0x1p-76f; // must match snrm2.wesl
 
 const SBIG_SQ_EXP: i32 = -152; // log2(SBIG\xB2)
 

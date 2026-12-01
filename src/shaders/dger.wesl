@@ -3,7 +3,7 @@
 // (hi, lo) pair; WGSL has no f64 type. One workgroup per row of A
 // (grid-stride over rows); within a row, ddMulProtected/ddAddProtected each
 // carry a workgroupBarrier(), so the column loop uses the same
-// uniform-main + ragged-tail split dscal.wesl uses, rather than sger.wgsl's
+// uniform-main + ragged-tail split dscal.wesl uses, rather than sger.wesl's
 // 4-way ILP unroll — unrolling would pay the barrier round-trip four times
 // over per iteration for no benefit here.
 

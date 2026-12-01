@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { init, cleanup } from "wgblas";
 import { link } from "wesl";
 // The library as written (not linked): each variant below is linked against it.
-import dekker from "../../../src/shaders/f64/dekker.wgsl" with { type: "text" };
+import dekker from "../../../src/shaders/f64/dekker.wesl" with { type: "text" };
 import add from "../../../src/shaders/f64/utils/add.wesl" with { type: "text" };
 import multiply from "../../../src/shaders/f64/utils/multiply.wesl" with { type: "text" };
 import divide from "../../../src/shaders/f64/utils/divide.wesl" with { type: "text" };
@@ -39,7 +39,7 @@ const aAt = (i, j) => f(0.25 + 0.01 * (i + j));
 const xAt = (j) => f(1 + 0.5 * j);
 
 const LIBRARY = {
-  "./f64/dekker.wgsl": dekker,
+  "./f64/dekker.wesl": dekker,
   "./f64/utils/add.wesl": add,
   "./f64/utils/multiply.wesl": multiply,
   "./f64/utils/divide.wesl": divide,

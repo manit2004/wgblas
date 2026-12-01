@@ -1,6 +1,6 @@
 // scaledSumF64 reduction: collapses dnrm2.wesl's 2*WGS (big, medium, small,
 // flag) DD partials into the final norm — the double-double counterpart of
-// reduction/scaledSum.wgsl. Partials merge by DD addition (fixed power-of-
+// reduction/scaledSum.wesl. Partials merge by DD addition (fixed power-of-
 // two scales), then the three sums combine as in LAPACK 3.10's dnrm2: big
 // dominates if present (medium folded in at big's scale); otherwise small
 // and medium meet through their square roots; otherwise medium alone. A
@@ -41,7 +41,7 @@ struct Acc3 {
 // 2^-152 is below f32's range, so the product can come out 0 (snrm2/dnrm2
 // dropped their medium sums that way on D3D12 WARP). Zero and results below
 // f32's normal range give a signed 0, overflow a signed Inf; Inf and NaN pass
-// through. Same as reduction/scaledSum.wgsl's.
+// through. Same as reduction/scaledSum.wesl's.
 fn ldexpBits(v: f32, e: i32) -> f32 {
   let bits = bitcast<u32>(v);
   let sign = bits & 0x80000000u;

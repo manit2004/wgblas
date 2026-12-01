@@ -84,7 +84,7 @@ var<workgroup> scratch: array<f32, 64>;
 // Rows (length m) are split into chunks along wid.y (split-K): with only one
 // thread per output, n=4096 is just 4096 threads each walking every row \u2014
 // too few memory requests in flight to saturate bandwidth. Each chunk writes
-// its share to partial[chunk*n + col] and reduce_partials.wgsl sums them and
+// its share to partial[chunk*n + col] and reduce_partials.wesl sums them and
 // applies alpha/beta. A single chunk (\`direct\` = 1) skips the second pass and
 // writes y here instead. Four independent accumulators keep A reads
 // pipelined within a thread (ILP=4).

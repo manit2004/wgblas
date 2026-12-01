@@ -1,4 +1,4 @@
-// strmv: y = A * x — strmv's no-transpose path (transpose runs strmv_t.wgsl).
+// strmv: y = A * x — strmv's no-transpose path (transpose runs strmv_t.wesl).
 // A is n×n triangular, lower (uplo=0) or upper (uplo=1) triangle stored.
 // diag=1 (unit) treats the diagonal as 1 without reading A's diagonal values.
 // One workgroup per row, grid-stride outer loop.
@@ -33,7 +33,7 @@ fn main(
     var acc = 0.0f;
 
     // y[i] = Σ_j A[i,j] * x[j] over the stored range: lower j <= i, upper j >= i.
-    // Walked in aligned absolute indices — see ssyr.wgsl for why.
+    // Walked in aligned absolute indices — see ssyr.wesl for why.
     let row_base = i * params.lda;
     let first = row_base + select(i, 0u, params.uplo == 0u);
     let last = row_base + select(params.n, i + 1u, params.uplo == 0u);

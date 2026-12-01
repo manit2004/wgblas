@@ -20,7 +20,7 @@ const WGS: u32 = 64;
 const PARTIAL_LEN: u32 = 7;
 
 // Thresholds and scales (powers of two) \u2014 see the header for the DD-specific
-// small side; TBIG/SBIG are snrm2.wgsl's.
+// small side; TBIG/SBIG are snrm2.wesl's.
 const TSML: f32 = 0x1p-38f;
 
 const TBIG: f32 = 0x1p50f;
@@ -151,8 +151,8 @@ fn tileStore(i: u32, v: Acc3) {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -363,7 +363,7 @@ struct Acc3 {
 // 2^-152 is below f32's range, so the product can come out 0 (snrm2/dnrm2
 // dropped their medium sums that way on D3D12 WARP). Zero and results below
 // f32's normal range give a signed 0, overflow a signed Inf; Inf and NaN pass
-// through. Same as reduction/scaledSum.wgsl's.
+// through. Same as reduction/scaledSum.wesl's.
 fn ldexpBits(v: f32, e: i32) -> f32 {
   let bits = bitcast<u32>(v);
   let sign = bits & 0x80000000u;
@@ -473,8 +473,8 @@ fn tileStore(i: u32, v: Acc3) {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -691,4 +691,4 @@ fn ddMulRaw(a: DD, b: DD, threadSlot: u32) -> DD {
   // Inf/NaN product: the cross terms would add Inf*0 = NaN (see isFiniteF).
   let crossAndLo = select(0.0, pLo + (a.hi * b.lo + a.lo * b.hi), isFiniteF(p.hi));
   return DD(p.hi, crossAndLo);
-}`;import{uploadBuffer as S,createStorageBuffer as T,createParamsBuffer as R,createResultBuffer as x,stageReadbackPair as F,destroyBuffers as r}from"./core.js";import{createBindGroup as v}from"./core.js";import{runComputePasses as G,submit as q}from"./core.js";import{extractTimestamp as O}from"./core.js";import{extractResultPair as Z}from"./core.js";import{getPipeline as k}from"./core.js";import{GpuVector as V}from"./core.js";import{splitDoubleDouble as W,mergeDoubleDouble as H}from"./core.js";import{WGS as y,DNRM2_PARTIAL_LEN as K}from"./core.js";import{requireGpuDevice as C,requireSameDevice as X}from"./core.js";async function U(e,u,t,c){let i=t instanceof V;if(C(e),X(e,"dnrm2",{x:t}),!Number.isInteger(u)||!Number.isInteger(c))throw new Error("n and incx must be integers.");if(c<=0)throw new Error("incx must be positive.");if(!i&&!(t instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(i&&t.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(u<=0)return{nrm2:0};if(t.length<(u-1)*c+1)throw new Error("x does not have enough elements for the given n and incx.");let f=await k(e,"dnrm2"),m=await k(e,"reduction/scaledSumF64"),a=null,o=null,s=null,l=null,d=null,h=null,n=null;try{if(i)a=t._buf,o=t._loBuf;else{let{hi:L,lo:E}=W(t);a=S(e,L,"dnrm2-xHi",!1),o=S(e,E,"dnrm2-xLo",!1)}s=T(e,2*y*K*4,"dnrm2-partials"),l=x(e,4,"dnrm2-result-hi"),d=x(e,4,"dnrm2-result-lo"),h=R(e,[{value:u,type:"u32"},{value:c,type:"u32"}],"dnrm2-params");let A=v(e,f.getBindGroupLayout(0),[a,o,s,h]),I=v(e,m.getBindGroupLayout(0),[s,l,d]),{commandEncoder:b,ts:P}=G(e,[{pipeline:f,bindGroup:A,workgroups:2*y},{pipeline:m,bindGroup:I,workgroups:1}]);n=F(e,b,l,d),q(e,b);let z=Z(n);n=null;let[p,{hi:B,lo:N}]=await Promise.all([O(P),z]),g=H(B,N)[0];return p!==void 0?{nrm2:g,gpuTimeMs:p}:{nrm2:g}}finally{!i&&a&&r(a),!i&&o&&r(o),s&&r(s),l&&r(l),d&&r(d),h&&r(h),n&&r(n)}}Object.assign(Q,{dnrm2:D,"reduction/scaledSumF64":w});export{U as dnrm2};
+}`;import{uploadBuffer as S,createStorageBuffer as T,createParamsBuffer as R,createResultBuffer as x,stageReadbackPair as F,destroyBuffers as r}from"./core.js";import{createBindGroup as v}from"./core.js";import{runComputePasses as G,submit as q}from"./core.js";import{extractTimestamp as O}from"./core.js";import{extractResultPair as Z}from"./core.js";import{getPipeline as k}from"./core.js";import{GpuVector as V}from"./core.js";import{splitDoubleDouble as W,mergeDoubleDouble as H}from"./core.js";import{WGS as y,DNRM2_PARTIAL_LEN as K}from"./core.js";import{requireGpuDevice as C,requireSameDevice as X}from"./core.js";async function U(e,u,t,c){let i=t instanceof V;if(C(e),X(e,"dnrm2",{x:t}),!Number.isInteger(u)||!Number.isInteger(c))throw new Error("n and incx must be integers.");if(c<=0)throw new Error("incx must be positive.");if(!i&&!(t instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(i&&t.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(u<=0)return{nrm2:0};if(t.length<(u-1)*c+1)throw new Error("x does not have enough elements for the given n and incx.");let f=await k(e,"dnrm2"),m=await k(e,"reduction/scaledSumF64"),a=null,o=null,s=null,l=null,d=null,h=null,n=null;try{if(i)a=t._buf,o=t._loBuf;else{let{hi:L,lo:_}=W(t);a=S(e,L,"dnrm2-xHi",!1),o=S(e,_,"dnrm2-xLo",!1)}s=T(e,2*y*K*4,"dnrm2-partials"),l=x(e,4,"dnrm2-result-hi"),d=x(e,4,"dnrm2-result-lo"),h=R(e,[{value:u,type:"u32"},{value:c,type:"u32"}],"dnrm2-params");let A=v(e,f.getBindGroupLayout(0),[a,o,s,h]),I=v(e,m.getBindGroupLayout(0),[s,l,d]),{commandEncoder:b,ts:P}=G(e,[{pipeline:f,bindGroup:A,workgroups:2*y},{pipeline:m,bindGroup:I,workgroups:1}]);n=F(e,b,l,d),q(e,b);let z=Z(n);n=null;let[p,{hi:B,lo:N}]=await Promise.all([O(P),z]),g=H(B,N)[0];return p!==void 0?{nrm2:g,gpuTimeMs:p}:{nrm2:g}}finally{!i&&a&&r(a),!i&&o&&r(o),s&&r(s),l&&r(l),d&&r(d),h&&r(h),n&&r(n)}}Object.assign(Q,{dnrm2:D,"reduction/scaledSumF64":w});export{U as dnrm2};

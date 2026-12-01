@@ -1,4 +1,4 @@
-import{shaderSources as ee}from"./core.js";var E=`
+import{shaderSources as ee}from"./core.js";var P=`
 
 @group(0) @binding(0) var<storage, read> xHi: array<f32>;
 
@@ -92,8 +92,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -264,7 +264,7 @@ fn twoSumProtected(a: f32, b: f32, threadSlot: u32) -> DD {
   let v = hide(fsub(s, ha), z);
   let e = hide(fsub(ha, hide(fsub(s, v), z)), z) + hide(fsub(hb, v), z);
   return DD(s, select(0.0, e, isFiniteF(s)));
-}`;var P=`
+}`;var E=`
 
 @group(0) @binding(0) var<storage, read> partialsHi: array<f32>;
 
@@ -301,8 +301,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -409,4 +409,4 @@ const DEKKER_ZERO_SLOT: u32 = 256u;
 // reference-only, not safe to use.
 fn negf(x: f32) -> f32 {
   return bitcast<f32>(bitcast<u32>(x) ^ 0x80000000u);
-}`;import{createStorageBuffer as B,createParamsBuffer as Z,createResultBuffer as I,stageReadbackPair as q,destroyBuffers as r,uploadBuffer as D}from"./core.js";import{createBindGroup as L}from"./core.js";import{runComputePasses as C,submit as U}from"./core.js";import{extractTimestamp as X}from"./core.js";import{extractResultPair as j}from"./core.js";import{getPipeline as N}from"./core.js";import{GpuVector as M}from"./core.js";import{splitDoubleDouble as F,mergeDoubleDouble as J}from"./core.js";import{WGS as y}from"./core.js";import{requireGpuDevice as Q,requireSameDevice as Y}from"./core.js";async function $(e,i,t,b,a,g){let o=t instanceof M,s=a instanceof M;if(Q(e),Y(e,"ddot",{x:t,y:a}),!Number.isInteger(i)||!Number.isInteger(b)||!Number.isInteger(g))throw new Error("n, incx, and incy must be integers.");if(b<=0||g<=0)throw new Error("incx and incy must be positive.");if(!o&&!(t instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(!s&&!(a instanceof Float64Array))throw new Error("y must be a Float64Array or GpuVector.");if(o&&t.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(s&&a.dtype!==Float64Array)throw new Error("y must be a Float64Array-backed GpuVector.");if(o!==s)throw new Error("x and y must be the same type (both Float64Array or both GpuVector).");if(i<=0)return{dot:0};if(t.length<(i-1)*b+1)throw new Error("x does not have enough elements for the given n and incx.");if(a.length<(i-1)*g+1)throw new Error("y does not have enough elements for the given n and incy.");let k=await N(e,"ddot"),x=await N(e,"reduction/sumF64"),l=null,d=null,n=null,u=null,h=null,c=null,f=null,p=null,w=null,m=null;try{if(o)l=t._buf,d=t._loBuf,n=a._buf,u=a._loBuf;else{let z=F(t),A=F(a);l=D(e,z.hi,"ddot-xHi",!1),d=D(e,z.lo,"ddot-xLo",!1),n=D(e,A.hi,"ddot-yHi",!1),u=D(e,A.lo,"ddot-yLo",!1)}h=B(e,2*y*4,"ddot-partialsHi"),c=B(e,2*y*4,"ddot-partialsLo"),f=I(e,4,"ddot-result-hi"),p=I(e,4,"ddot-result-lo"),w=Z(e,[{value:i,type:"u32"},{value:b,type:"u32"},{value:g,type:"u32"}],"ddot-params");let G=L(e,k.getBindGroupLayout(0),[l,d,n,u,h,c,w]),T=L(e,x.getBindGroupLayout(0),[h,c,f,p]),{commandEncoder:S,ts:H}=C(e,[{pipeline:k,bindGroup:G,workgroups:2*y},{pipeline:x,bindGroup:T,workgroups:1}]);m=q(e,S,f,p),U(e,S);let R=j(m);m=null;let[v,{hi:O,lo:V}]=await Promise.all([X(H),R]),_=J(O,V)[0];return v!==void 0?{dot:_,gpuTimeMs:v}:{dot:_}}finally{!o&&l&&r(l),!o&&d&&r(d),!s&&n&&r(n),!s&&u&&r(u),h&&r(h),c&&r(c),f&&r(f),p&&r(p),w&&r(w),m&&r(m)}}Object.assign(ee,{ddot:E,"reduction/sumF64":P});export{$ as ddot};
+}`;import{createStorageBuffer as B,createParamsBuffer as Z,createResultBuffer as I,stageReadbackPair as q,destroyBuffers as r,uploadBuffer as D}from"./core.js";import{createBindGroup as L}from"./core.js";import{runComputePasses as C,submit as U}from"./core.js";import{extractTimestamp as X}from"./core.js";import{extractResultPair as j}from"./core.js";import{getPipeline as N}from"./core.js";import{GpuVector as M}from"./core.js";import{splitDoubleDouble as F,mergeDoubleDouble as J}from"./core.js";import{WGS as y}from"./core.js";import{requireGpuDevice as Q,requireSameDevice as Y}from"./core.js";async function $(e,i,t,b,a,g){let o=t instanceof M,s=a instanceof M;if(Q(e),Y(e,"ddot",{x:t,y:a}),!Number.isInteger(i)||!Number.isInteger(b)||!Number.isInteger(g))throw new Error("n, incx, and incy must be integers.");if(b<=0||g<=0)throw new Error("incx and incy must be positive.");if(!o&&!(t instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(!s&&!(a instanceof Float64Array))throw new Error("y must be a Float64Array or GpuVector.");if(o&&t.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(s&&a.dtype!==Float64Array)throw new Error("y must be a Float64Array-backed GpuVector.");if(o!==s)throw new Error("x and y must be the same type (both Float64Array or both GpuVector).");if(i<=0)return{dot:0};if(t.length<(i-1)*b+1)throw new Error("x does not have enough elements for the given n and incx.");if(a.length<(i-1)*g+1)throw new Error("y does not have enough elements for the given n and incy.");let k=await N(e,"ddot"),x=await N(e,"reduction/sumF64"),l=null,d=null,n=null,u=null,h=null,c=null,f=null,p=null,w=null,m=null;try{if(o)l=t._buf,d=t._loBuf,n=a._buf,u=a._loBuf;else{let z=F(t),A=F(a);l=D(e,z.hi,"ddot-xHi",!1),d=D(e,z.lo,"ddot-xLo",!1),n=D(e,A.hi,"ddot-yHi",!1),u=D(e,A.lo,"ddot-yLo",!1)}h=B(e,2*y*4,"ddot-partialsHi"),c=B(e,2*y*4,"ddot-partialsLo"),f=I(e,4,"ddot-result-hi"),p=I(e,4,"ddot-result-lo"),w=Z(e,[{value:i,type:"u32"},{value:b,type:"u32"},{value:g,type:"u32"}],"ddot-params");let G=L(e,k.getBindGroupLayout(0),[l,d,n,u,h,c,w]),T=L(e,x.getBindGroupLayout(0),[h,c,f,p]),{commandEncoder:S,ts:H}=C(e,[{pipeline:k,bindGroup:G,workgroups:2*y},{pipeline:x,bindGroup:T,workgroups:1}]);m=q(e,S,f,p),U(e,S);let R=j(m);m=null;let[v,{hi:O,lo:V}]=await Promise.all([X(H),R]),_=J(O,V)[0];return v!==void 0?{dot:_,gpuTimeMs:v}:{dot:_}}finally{!o&&l&&r(l),!o&&d&&r(d),!s&&n&&r(n),!s&&u&&r(u),h&&r(h),c&&r(c),f&&r(f),p&&r(p),w&&r(w),m&&r(m)}}Object.assign(ee,{ddot:P,"reduction/sumF64":E});export{$ as ddot};

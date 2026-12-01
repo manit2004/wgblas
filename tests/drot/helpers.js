@@ -1,5 +1,5 @@
 // Double-double gives ~48 mantissa bits, not f64's 53, so the working epsilon
-// for a drot result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wgsl.
+// for a drot result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wesl.
 // Same bound shape as srot's own f32 forwardFactor (tests/srot/helpers.js):
 // each output is a sum of two products, so the bound is eps times the sum of
 // the two term magnitudes — just with double-double's own epsilon.

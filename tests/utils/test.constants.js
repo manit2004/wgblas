@@ -4,10 +4,10 @@
 // and destructive — a stale BM_LARGE dispatches too few workgroups, which
 // computes part of the matrix and returns success.
 //
-// No GPU required: this parses the .wgsl/.wesl files as text.
+// No GPU required: this parses the .wesl files as text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -29,11 +29,7 @@ const SHADER_DIR = join(
   "../../src/shaders",
 );
 
-// A shader's file: .wesl if it imports, .wgsl if it's plain WGSL.
-const file = (name) =>
-  existsSync(join(SHADER_DIR, `${name}.wesl`))
-    ? `${name}.wesl`
-    : `${name}.wgsl`;
+const file = (name) => `${name}.wesl`;
 const source = (name) => readFileSync(join(SHADER_DIR, file(name)), "utf8");
 
 /** Reads `const <name>: u32 = <n>u?;` out of a shader, or null if absent. */
@@ -80,7 +76,7 @@ test("gemm block tiles match their shaders", () => {
 });
 
 test("every shader declaring WGS agrees with constants.mjs", () => {
-  const shaders = readdirSync(SHADER_DIR).filter((f) => /\.w[eg]sl$/.test(f));
+  const shaders = readdirSync(SHADER_DIR).filter((f) => f.endsWith(".wesl"));
   const checked = [];
   for (const file of shaders) {
     const value = wgslConst(
@@ -107,7 +103,7 @@ test("strsv diagonal block order matches its shader", () => {
   assert.equal(
     wgslConst(source("strsv_invert_block"), "BLOCK_SIZE"),
     BLOCK_SIZE,
-    "strsv_invert_block.wgsl BLOCK_SIZE !== BLOCK_SIZE",
+    "strsv_invert_block.wesl BLOCK_SIZE !== BLOCK_SIZE",
   );
 });
 
@@ -115,12 +111,12 @@ test("strsv step tile matches its shader", () => {
   assert.equal(
     wgslConst(source("strsv_step"), "TILE_ROWS"),
     STRSV_TILE_ROWS,
-    "strsv_step.wgsl TILE_ROWS !== STRSV_TILE_ROWS",
+    "strsv_step.wesl TILE_ROWS !== STRSV_TILE_ROWS",
   );
   assert.equal(
     wgslConst(source("strsv_step"), "BLOCK_SIZE"),
     BLOCK_SIZE,
-    "strsv_step.wgsl BLOCK_SIZE !== BLOCK_SIZE",
+    "strsv_step.wesl BLOCK_SIZE !== BLOCK_SIZE",
   );
 });
 
@@ -128,12 +124,12 @@ test("strsm_small block order and RHS grouping match its shader", () => {
   assert.equal(
     wgslConst(source("strsm_small"), "BLOCK_SIZE"),
     BLOCK_SIZE,
-    "strsm_small.wgsl BLOCK_SIZE !== BLOCK_SIZE",
+    "strsm_small.wesl BLOCK_SIZE !== BLOCK_SIZE",
   );
   assert.equal(
     wgslConst(source("strsm_small"), "RHS_PER_WG"),
     STRSM_SMALL_RHS_PER_WG,
-    "strsm_small.wgsl RHS_PER_WG !== STRSM_SMALL_RHS_PER_WG",
+    "strsm_small.wesl RHS_PER_WG !== STRSM_SMALL_RHS_PER_WG",
   );
 });
 
@@ -151,7 +147,7 @@ test("ssymv tile size matches its shader", () => {
   assert.equal(
     wgslConst(source("ssymv"), "TILE"),
     SSYMV_TILE,
-    "ssymv.wgsl TILE !== SSYMV_TILE",
+    "ssymv.wesl TILE !== SSYMV_TILE",
   );
 });
 

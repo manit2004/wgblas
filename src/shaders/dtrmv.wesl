@@ -2,7 +2,7 @@
 // (triangular matrix-vector product). dtrmv.mjs runs this for no-transpose,
 // and for transpose below COLUMN_KERNEL_MIN_N (above it, dtrmv_t.wesl). A, x, and y are each split into an f32
 // (hi, lo) pair; WGSL has no f64 type. A is n×n triangular — only the
-// triangle specified by uplo is referenced. Like strmv.wgsl, wgblas's trmv
+// triangle specified by uplo is referenced. Like strmv.wesl, wgblas's trmv
 // takes a separate output vector y rather than overwriting x in place (the
 // standard BLAS signature is in-place), so there is no aliasing/read-write-
 // ordering concern the way real in-place trmv would have — this is

@@ -20,7 +20,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // dsymm: C := alpha*A*B + beta*C (side='left') or alpha*B*A + beta*C
 // (side='right'), A symmetric — double-double f64 emulation of ssymm. No
-// dedicated shader: symmetrize.wgsl expands A's stored triangle into a dense
+// dedicated shader: symmetrize.wesl expands A's stored triangle into a dense
 // copy (run once on the Hi half and once on the Lo half — it only moves
 // values, so the copy is exact), then dgemm_small, all on one encoder.
 export async function dsymm(

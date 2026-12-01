@@ -1,5 +1,5 @@
-// Double-double arithmetic via Dekker's algorithm — an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding

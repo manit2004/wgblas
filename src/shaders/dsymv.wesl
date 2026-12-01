@@ -3,7 +3,7 @@
 // each split into an f32 (hi, lo) pair; WGSL has no f64 type. A is n×n
 // symmetric — only the triangle specified by uplo is physically stored, so
 // entries on the unstored side of the diagonal are fetched from their
-// mirror position (A[i,j] == A[j,i]), same as ssymv.wgsl. Same
+// mirror position (A[i,j] == A[j,i]), same as ssymv.wesl. Same
 // one-workgroup-per-row + full within-workgroup DD tree reduction shape as
 // dgemv_n.wesl (every row sums over all n columns here, unlike dsyr's
 // triangle-restricted range, since the logical matrix is fully dense).

@@ -79,8 +79,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -233,8 +233,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -341,4 +341,4 @@ const DEKKER_ZERO_SLOT: u32 = 256u;
 // reference-only, not safe to use.
 fn negf(x: f32) -> f32 {
   return bitcast<f32>(bitcast<u32>(x) ^ 0x80000000u);
-}`;import{createStorageBuffer as v,createParamsBuffer as R,createResultBuffer as y,stageReadbackPair as M,destroyBuffers as t,uploadBuffer as S}from"./core.js";import{createBindGroup as _}from"./core.js";import{runComputePasses as H,submit as F}from"./core.js";import{extractTimestamp as W}from"./core.js";import{extractResultPair as K}from"./core.js";import{getPipeline as A}from"./core.js";import{GpuVector as Z}from"./core.js";import{splitDoubleDouble as V,mergeDoubleDouble as q}from"./core.js";import{WGS as m}from"./core.js";import{requireGpuDevice as U,requireSameDevice as C}from"./core.js";async function j(e,h,r,c){let a=r instanceof Z;if(U(e),C(e,"dasum",{x:r}),!Number.isInteger(h)||!Number.isInteger(c))throw new Error("n and incx must be integers.");if(c<=0)throw new Error("incx must be positive.");if(!a&&!(r instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(a&&r.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(h<=0)return{asum:0};if(r.length<(h-1)*c+1)throw new Error("x does not have enough elements for the given n and incx.");let p=await A(e,"dasum"),b=await A(e,"reduction/sumF64"),i=null,o=null,s=null,n=null,l=null,d=null,f=null,u=null;try{if(a)i=r._buf,o=r._loBuf;else{let{hi:N,lo:G}=V(r.map(Math.abs));i=S(e,N,"dasum-xHi",!1),o=S(e,G,"dasum-xLo",!1)}s=v(e,2*m*4,"dasum-partialsHi"),n=v(e,2*m*4,"dasum-partialsLo"),l=y(e,4,"dasum-result-hi"),d=y(e,4,"dasum-result-lo"),f=R(e,[{value:h,type:"u32"},{value:c,type:"u32"}],"dasum-params");let z=_(e,p.getBindGroupLayout(0),[i,o,s,n,f]),E=_(e,b.getBindGroupLayout(0),[s,n,l,d]),{commandEncoder:g,ts:P}=H(e,[{pipeline:p,bindGroup:z,workgroups:2*m},{pipeline:b,bindGroup:E,workgroups:1}]);u=M(e,g,l,d),F(e,g);let B=K(u);u=null;let[w,{hi:I,lo:L}]=await Promise.all([W(P),B]),D=q(I,L)[0];return w!==void 0?{asum:D,gpuTimeMs:w}:{asum:D}}finally{!a&&i&&t(i),!a&&o&&t(o),s&&t(s),n&&t(n),l&&t(l),d&&t(d),f&&t(f),u&&t(u)}}Object.assign(X,{dasum:k,"reduction/sumF64":x});export{j as dasum};
+}`;import{createStorageBuffer as v,createParamsBuffer as R,createResultBuffer as y,stageReadbackPair as M,destroyBuffers as t,uploadBuffer as S}from"./core.js";import{createBindGroup as _}from"./core.js";import{runComputePasses as H,submit as F}from"./core.js";import{extractTimestamp as W}from"./core.js";import{extractResultPair as K}from"./core.js";import{getPipeline as A}from"./core.js";import{GpuVector as Z}from"./core.js";import{splitDoubleDouble as V,mergeDoubleDouble as q}from"./core.js";import{WGS as m}from"./core.js";import{requireGpuDevice as U,requireSameDevice as C}from"./core.js";async function j(e,h,r,f){let a=r instanceof Z;if(U(e),C(e,"dasum",{x:r}),!Number.isInteger(h)||!Number.isInteger(f))throw new Error("n and incx must be integers.");if(f<=0)throw new Error("incx must be positive.");if(!a&&!(r instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(a&&r.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(h<=0)return{asum:0};if(r.length<(h-1)*f+1)throw new Error("x does not have enough elements for the given n and incx.");let p=await A(e,"dasum"),b=await A(e,"reduction/sumF64"),i=null,o=null,s=null,n=null,d=null,l=null,c=null,u=null;try{if(a)i=r._buf,o=r._loBuf;else{let{hi:N,lo:G}=V(r.map(Math.abs));i=S(e,N,"dasum-xHi",!1),o=S(e,G,"dasum-xLo",!1)}s=v(e,2*m*4,"dasum-partialsHi"),n=v(e,2*m*4,"dasum-partialsLo"),d=y(e,4,"dasum-result-hi"),l=y(e,4,"dasum-result-lo"),c=R(e,[{value:h,type:"u32"},{value:f,type:"u32"}],"dasum-params");let z=_(e,p.getBindGroupLayout(0),[i,o,s,n,c]),E=_(e,b.getBindGroupLayout(0),[s,n,d,l]),{commandEncoder:g,ts:P}=H(e,[{pipeline:p,bindGroup:z,workgroups:2*m},{pipeline:b,bindGroup:E,workgroups:1}]);u=M(e,g,d,l),F(e,g);let B=K(u);u=null;let[w,{hi:I,lo:L}]=await Promise.all([W(P),B]),D=q(I,L)[0];return w!==void 0?{asum:D,gpuTimeMs:w}:{asum:D}}finally{!a&&i&&t(i),!a&&o&&t(o),s&&t(s),n&&t(n),d&&t(d),l&&t(l),c&&t(c),u&&t(u)}}Object.assign(X,{dasum:k,"reduction/sumF64":x});export{j as dasum};

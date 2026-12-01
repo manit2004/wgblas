@@ -84,7 +84,7 @@ test("snrm2 zero-dimension (regression)", async () => {
 
 // Edge cases are 1-3 elements and fixtures are random [-1,1] data, so the
 // three-accumulator path (big / medium / small sums with fixed power-of-two
-// scales — see snrm2.wgsl) only meets its interesting inputs here: vectors
+// scales — see snrm2.wesl) only meets its interesting inputs here: vectors
 // spread over many workgroups mixing magnitudes across the 2^-63 and 2^50
 // thresholds, a medium sum large enough to stress f32, strided x, and
 // Inf/NaN propagation. Reference: the exact norm in float64 (nothing here

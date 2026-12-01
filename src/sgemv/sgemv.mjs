@@ -119,7 +119,7 @@ export async function sgemv(
 
   const shaderName = isNoTrans ? "sgemv_n" : "sgemv_t";
   const pipeline = scaleOnly ? null : await getPipeline(device, shaderName);
-  // Transpose: rows split into chunks for memory parallelism (sgemv_t.wgsl).
+  // Transpose: rows split into chunks for memory parallelism (sgemv_t.wesl).
   const numChunks = isNoTrans ? 1 : Math.ceil(m / SPLITK_CHUNK_ROWS);
   const reducePipeline =
     !scaleOnly && numChunks > 1
@@ -165,7 +165,7 @@ export async function sgemv(
         ],
         "sgemv-params",
       );
-      // One workgroup per row — sgemv_n.wgsl is a grid-stride loop, so
+      // One workgroup per row — sgemv_n.wesl is a grid-stride loop, so
       // clamping here only costs parallelism.
       passes = [
         {

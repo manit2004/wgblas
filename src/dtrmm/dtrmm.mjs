@@ -20,7 +20,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // dtrmm: B := alpha*op(A)*B (side='left') or alpha*B*op(A) (side='right'), A
 // triangular — double-double f64 emulation of strmm. No dedicated shader:
-// triangularize.wgsl expands op(A) into a dense copy (run once on the Hi half
+// triangularize.wesl expands op(A) into a dense copy (run once on the Hi half
 // and once on the Lo half — it only moves values, so the copy is exact; a unit
 // diagonal is 1.0 on Hi and 0.0 on Lo), then dgemm_small, all on one encoder.
 // B is both input and output, so gemm writes to fresh Hi/Lo buffers (no

@@ -1,14 +1,14 @@
 // dtrsm_small: substitution over one diagonal block of the triangular solve,
 // many right-hand sides, double-double (Dekker) f64 — the f64 counterpart of
-// strsm_small.wgsl. dtrsm's whole solve when the order fits one block
+// strsm_small.wesl. dtrsm's whole solve when the order fits one block
 // (n <= 64), and each diagonal block of its blocked solve, in place on B
 // through a strided view; optionally it leaves a packed copy of the block's
 // solution in X for the trailing update (dtrsm.mjs), which can't read B
 // while it writes it. Plain substitution, no explicit inverse, as in
-// strsm_small.wgsl.
+// strsm_small.wesl.
 //
 // An effectively-upper block is reversed into a lower one first (J·U·J, as
-// in strsv_invert_block.wgsl), so the loop always runs forward.
+// in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // Thread (i, r) owns row i of right-hand side r: RHS_PER_WG right-hand sides
 // per workgroup, as many workgroups as it takes. Step j, as in

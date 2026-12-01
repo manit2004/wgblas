@@ -234,7 +234,6 @@
     "index.d.mts",
     "src/**/*.mjs",
     "src/**/*.d.mts",
-    "src/**/*.wgsl",
     "src/**/*.wesl",
     "dist/**/*.js"
   ],

@@ -1,9 +1,9 @@
 // dgemm_small: C = alpha * op(A) * op(B) + beta * C — double-double (Dekker)
-// f64 emulation of sgemm_small.wgsl, same tile config and structure:
+// f64 emulation of sgemm_small.wesl, same tile config and structure:
 // BM=BN=32, BK=8, TM=TN=2, 256 threads. Used at every size — unlike sgemm,
 // there is no large-tile tier (dgemm_large.wesl measured ~2x slower; see dgemm.mjs).
 //
-// Two unavoidable differences from sgemm_small.wgsl:
+// Two unavoidable differences from sgemm_small.wesl:
 //   1. Only the Hi halves get vec4 views (AHi4/BHi4). Vectorizing Lo too
 //      would need 10 storage buffers; maxStorageBuffersPerShaderStage is 8.
 //      Lo loads stay scalar, at the same indices the Hi vec4 covers.

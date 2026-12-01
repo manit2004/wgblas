@@ -79,7 +79,7 @@ const WGS: u32 = 64;
 // at all \u2014 so (unlike dscal/daxpy/ddot) this needs no
 // ddMulProtected/ddAddProtected renormalizing barrier, and so no
 // ragged-tail-with-barrier split; a plain grid-stride loop is safe, same
-// shape as sswap.wgsl itself.
+// shape as sswap.wesl itself.
 @group(0) @binding(0) var<storage, read_write> xHi: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> xLo: array<f32>;
@@ -162,7 +162,7 @@ const WGS: u32 = 64;
 // arithmetic at all \u2014 so (unlike dscal/daxpy/ddot) this needs no
 // ddMulProtected/ddAddProtected renormalizing barrier, and so no
 // ragged-tail-with-barrier split; a plain grid-stride loop is safe, same
-// shape as scopy.wgsl itself.
+// shape as scopy.wesl itself.
 @group(0) @binding(0) var<storage, read> xHi: array<f32>;
 
 @group(0) @binding(1) var<storage, read> xLo: array<f32>;
@@ -192,7 +192,7 @@ const WGS: u32 = 64;
 }`});var wo,bo=fe(()=>{wo=`
 
 // sdot: result = sum(x[i] * y[i])
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read> y: array<f32>;
@@ -268,7 +268,7 @@ var<workgroup> tile: array<f32, 64>;
 }`});var xo,yo=fe(()=>{xo=`
 
 // sasum: result = sum(|x[i]|)
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/abssum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> partials: array<f32>;
@@ -328,9 +328,9 @@ var<workgroup> tile: array<f32, 64>;
 // or data-dependent rescaling (the running-max SLASSQ update this replaced
 // divided on every element and made the kernel compute-bound), and partials
 // merge by plain addition \u2014 the same 4-way-ILP + tree-reduction shape as
-// sasum. reduction/scaledSum.wgsl adds the partials and combines the three
+// sasum. reduction/scaledSum.wesl adds the partials and combines the three
 // sums into the norm.
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> partials: array<f32>; // 3 per workgroup: big, medium, small
@@ -400,9 +400,9 @@ var<workgroup> tile: array<vec3f, 64>;
   }
 }`});var So,Do=fe(()=>{So=`
 
-// scaledSum reduction: collapses snrm2.wgsl's 2*WGS (big, medium, small)
+// scaledSum reduction: collapses snrm2.wesl's 2*WGS (big, medium, small)
 // partials into the final norm. The partials merge by plain addition (their
-// scales are fixed powers of two \u2014 see snrm2.wgsl), then the three sums are
+// scales are fixed powers of two \u2014 see snrm2.wesl), then the three sums are
 // combined exactly as LAPACK 3.10's snrm2 does: big dominates if present
 // (medium folded in at big's scale); otherwise small and medium meet
 // through their square roots, so neither has to be rescaled into the
@@ -415,9 +415,9 @@ var<workgroup> tile: array<vec3f, 64>;
 
 const WGS: u32 = 64;
 
-const SSML: f32 = 0x1p75f; // must match snrm2.wgsl
+const SSML: f32 = 0x1p75f; // must match snrm2.wesl
 
-const SBIG: f32 = 0x1p-76f; // must match snrm2.wgsl
+const SBIG: f32 = 0x1p-76f; // must match snrm2.wesl
 
 const SBIG_SQ_EXP: i32 = -152; // log2(SBIG\xB2)
 
@@ -509,7 +509,7 @@ var<workgroup> tile: array<vec3f, 64>;
 }`});var _o,Bo=fe(()=>{_o=`
 
 // isamax: returns index of element with largest absolute value
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/argmax.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/argmax.wesl.
 @group(0) @binding(0) var<storage, read> x: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> partials_val: array<f32>;
@@ -728,8 +728,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -882,8 +882,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -1084,8 +1084,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -1307,8 +1307,8 @@ const WGS: u32 = 64;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -1520,8 +1520,8 @@ const WGS: u32 = 64;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -1800,8 +1800,8 @@ var<workgroup> tile_idx: array<u32, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -1884,8 +1884,8 @@ var<workgroup> tile_idx: array<u32, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -2015,8 +2015,8 @@ const WGS: u32 = 64;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -2339,8 +2339,8 @@ const NEG_ONE: DD = DD(-1.0, 0.0);
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -2533,7 +2533,7 @@ const WGS: u32 = 64;
 const PARTIAL_LEN: u32 = 7;
 
 // Thresholds and scales (powers of two) \u2014 see the header for the DD-specific
-// small side; TBIG/SBIG are snrm2.wgsl's.
+// small side; TBIG/SBIG are snrm2.wesl's.
 const TSML: f32 = 0x1p-38f;
 
 const TBIG: f32 = 0x1p50f;
@@ -2664,8 +2664,8 @@ fn tileStore(i: u32, v: Acc3) {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -2876,7 +2876,7 @@ struct Acc3 {
 // 2^-152 is below f32's range, so the product can come out 0 (snrm2/dnrm2
 // dropped their medium sums that way on D3D12 WARP). Zero and results below
 // f32's normal range give a signed 0, overflow a signed Inf; Inf and NaN pass
-// through. Same as reduction/scaledSum.wgsl's.
+// through. Same as reduction/scaledSum.wesl's.
 fn ldexpBits(v: f32, e: i32) -> f32 {
   let bits = bitcast<u32>(v);
   let sign = bits & 0x80000000u;
@@ -2986,8 +2986,8 @@ fn tileStore(i: u32, v: Acc3) {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -3327,7 +3327,7 @@ var<workgroup> scratch: array<f32, 64>;
 // Rows (length m) are split into chunks along wid.y (split-K): with only one
 // thread per output, n=4096 is just 4096 threads each walking every row \u2014
 // too few memory requests in flight to saturate bandwidth. Each chunk writes
-// its share to partial[chunk*n + col] and reduce_partials.wgsl sums them and
+// its share to partial[chunk*n + col] and reduce_partials.wesl sums them and
 // applies alpha/beta. A single chunk (\`direct\` = 1) skips the second pass and
 // writes y here instead. Four independent accumulators keep A reads
 // pipelined within a thread (ILP=4).
@@ -3441,7 +3441,7 @@ const WGS: u32 = 64u;
 // n\xB2 elements, the mirrored half lda-strided.)
 //
 // Several tiles feed the same rows, and WGSL has no f32 atomics, so each
-// contribution goes to its own partial slot and reduce_partials.wgsl sums
+// contribution goes to its own partial slot and reduce_partials.wesl sums
 // them and applies alpha/beta. With p >= q the stored-block pair of a tile:
 // the tile adds slot q to block p's rows and slot p to block q's rows (one
 // slot only, p, when p == q). Every (block, slot) pair is written exactly
@@ -3563,7 +3563,7 @@ var<workgroup> colRed: array<f32, 256>; // 8 x TILE: column partials, 4 rows eac
   }
 }`});var ua,la=fe(()=>{ua=`
 
-// strmv: y = A * x \u2014 strmv's no-transpose path (transpose runs strmv_t.wgsl).
+// strmv: y = A * x \u2014 strmv's no-transpose path (transpose runs strmv_t.wesl).
 // A is n\xD7n triangular, lower (uplo=0) or upper (uplo=1) triangle stored.
 // diag=1 (unit) treats the diagonal as 1 without reading A's diagonal values.
 // One workgroup per row, grid-stride outer loop.
@@ -3597,7 +3597,7 @@ const ALIGN_MASK: u32 = ~31u;
     var acc = 0.0f;
 
     // y[i] = \u03A3_j A[i,j] * x[j] over the stored range: lower j <= i, upper j >= i.
-    // Walked in aligned absolute indices \u2014 see ssyr.wgsl for why.
+    // Walked in aligned absolute indices \u2014 see ssyr.wesl for why.
     let row_base = i * params.lda;
     let first = row_base + select(i, 0u, params.uplo == 0u);
     let last = row_base + select(params.n, i + 1u, params.uplo == 0u);
@@ -3631,13 +3631,13 @@ const ALIGN_MASK: u32 = ~31u;
 // lower, j <= i for upper.
 //
 // One thread per output i (a column of A), so at each step j the 64 lanes
-// of a workgroup read A[j*lda + i..i+63] \u2014 contiguous, coalesced. strmv.wgsl
+// of a workgroup read A[j*lda + i..i+63] \u2014 contiguous, coalesced. strmv.wesl
 // used one workgroup per i with lanes walking j, which strided every lane by
 // lda (one memory transaction per element).
 //
 // Rows are split into chunks along wid.y (split-K) so there are enough
 // workgroups in flight to saturate memory; each chunk writes its share to
-// partial[chunk*n + i] and reduce_partials.wgsl sums them. With a single
+// partial[chunk*n + i] and reduce_partials.wesl sums them. With a single
 // chunk (\`direct\` = 1) the result goes straight to y and no second pass runs.
 //
 // Lanes outside a column's stored range (or past n) keep loading \u2014 their
@@ -3729,7 +3729,7 @@ fn term(j: u32, i: u32, ic: u32, iOK: bool) -> f32 {
 // strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE \xD7
 // BLOCK_SIZE diagonal block of op(A), one workgroup per block (dispatch
 // x = numBlocks), writing each to a dense COLUMN-major scratch region of
-// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wgsl's matvec then reads each
+// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wesl's matvec then reads each
 // column coalesced across its lanes.
 // Shared by strsv and strsm.
 //
@@ -3752,7 +3752,7 @@ fn term(j: u32, i: u32, ic: u32, iOK: bool) -> f32 {
 // XOR-swizzled (see \`at\`) so both row and column walks are conflict-free.
 //
 // Every row of a column is written, the structural zeros as literal 0 \u2014
-// strsv_step.wgsl's and strsm's dense matvecs depend on that.
+// strsv_step.wesl's and strsm's dense matvecs depend on that.
 @group(0) @binding(0) var<storage, read> A: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> Ainv: array<f32>;
@@ -3958,7 +3958,7 @@ fn colRowDot(c: u32, r: u32, k0: u32, k1: u32) -> f32 {
 // The old apply pass solved the block (Ainv \xB7 x_block) in one workgroup and
 // the update pass then read the solution back from x. Here every workgroup
 // solves the block itself (a 64\xD764 matvec against the inverse from
-// strsv_invert_block.wgsl), then subtracts its contribution from its own
+// strsv_invert_block.wesl), then subtracts its contribution from its own
 // tile of TILE_ROWS remaining rows. The solution is written to \`sol\`, not x:
 // other workgroups are still reading this block's unsolved values from x in
 // the same dispatch. strsv.mjs copies sol into x after the last block.
@@ -3989,7 +3989,7 @@ struct Params {
   blockEnd: u32, // exclusive
   rangeStart: u32, // first remaining row this block updates
   rowCount: u32, // number of remaining rows (0 for the last block)
-  presolved: u32, // 1 = block already solved into sol (strsm_small.wgsl): update only
+  presolved: u32, // 1 = block already solved into sol (strsm_small.wesl): update only
 }
 
 
@@ -4130,7 +4130,7 @@ fn isZeroBits(v: f32) -> bool {
 }`});var Dt,ha=fe(()=>{Dt=`
 
 // scatter_strided: dst[i * inc] = src[i], i < n \u2014 the inverse of
-// gather_strided.wgsl. strsv uses it to copy the contiguous solution
+// gather_strided.wesl. strsv uses it to copy the contiguous solution
 // buffer back into a possibly strided x, leaving the stride gaps untouched.
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 
@@ -4167,7 +4167,7 @@ const WGS: u32 = 64u;
 // chunk instead of per row (each barrier step cost ~0.2 \xB5s, the rows'
 // dependency chain dominated).
 // An effectively-upper system is reversed into a lower one first (J\xB7U\xB7J,
-// as in strsv_invert_block.wgsl), so the loop always runs forward.
+// as in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // op(A) is staged as a column-packed lower triangle, so step j's reads \u2014
 // column j, rows below it, one per lane \u2014 are contiguous and conflict-free.
@@ -4347,7 +4347,7 @@ struct Params {
 
 const WGS: u32 = 64u;
 
-// Aligned row walk \u2014 see ssyr.wgsl for why. Here it's lda padding that
+// Aligned row walk \u2014 see ssyr.wesl for why. Here it's lda padding that
 // knocks row starts off the 128-byte boundary.
 const ALIGN_MASK: u32 = ~31u;
 
@@ -4481,8 +4481,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -4827,8 +4827,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -5024,7 +5024,7 @@ struct Params {
 
 const WGS: u32 = 64u;
 
-// Aligned row walk \u2014 see ssyr.wgsl for why.
+// Aligned row walk \u2014 see ssyr.wesl for why.
 const ALIGN_MASK: u32 = ~31u;
 
 fn update(idx: u32, xi: f32, yi: f32, col: u32) {
@@ -5215,8 +5215,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -5614,8 +5614,8 @@ var<workgroup> tile: array<DD, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -6032,8 +6032,8 @@ fn isZero4(v: vec4<f32>) -> vec4<bool> {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -6385,8 +6385,8 @@ const WGS: u32 = 64u;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -6687,8 +6687,8 @@ fn symIdx(i: u32, j: u32) -> u32 {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -7041,8 +7041,8 @@ fn groupPart(g: u32, s: u32) -> DD {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -7284,8 +7284,8 @@ fn skipZeroColumn(a: DD, ix: u32) -> DD {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -7534,8 +7534,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -7844,8 +7844,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -8216,8 +8216,8 @@ fn isZeroBits(v: f32) -> bool {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -8731,8 +8731,8 @@ fn dd4Splat(d: DD) -> DD4 {
   return DD4(vec4<f32>(d.hi), vec4<f32>(d.lo));
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -8852,10 +8852,10 @@ fn lane4(v: vec4<f32>, i: u32) -> f32 {
 }`});var zr,Za=fe(()=>{zr=`
 
 // sgemm_small: C = alpha * op(A) * op(B) + beta * C \u2014 small-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wesl).
 // BM=BN=32, BK=8, TM=TN=2 \u2014 wins over the large tile below a 6x6=36
 // workgroup grid of 64-tiles, where the large tile doesn't have enough
-// workgroups to fill the GPU. Same structure as sgemm_large.wgsl (2D
+// workgroups to fill the GPU. Same structure as sgemm_large.wesl (2D
 // register-blocked, shared-memory-tiled), just smaller.
 //
 // A and B are bound twice \u2014 scalar array<f32> and array<vec4<f32>> views of
@@ -9181,7 +9181,7 @@ fn termOf(p: f32, k: u32, row: u32) -> f32 {
 }`});var Gr,Ua=fe(()=>{Gr=`
 
 // sgemm_large: C = alpha * op(A) * op(B) + beta * C \u2014 large-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wesl).
 // BM=BN=64, BK=8, TM=8, TN=4 (128 threads/workgroup) \u2014 the kernel 9
 // autotuning winner (temp/autotune_sweep.mjs, temp/gen_sweep_kernel.mjs,
 // swept BM/BN/BK/TM/TN and warp-tiled variants), +69% over the old BM=32
@@ -9728,8 +9728,8 @@ fn loadA(idx: u32) -> DD {
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding

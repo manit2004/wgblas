@@ -1,6 +1,6 @@
 // amax reduction (f64, double-double): collapses 2*WGS (value, index) pairs
 // into one index, using ddGreater/ddEqual instead of plain f32 `>`/`==` (see
-// reduction/argmax.wgsl for the f32 original this mirrors).
+// reduction/argmax.wesl for the f32 original this mirrors).
 // dispatch: 1 workgroup of WGS threads. partialsValHi/partialsValLo/
 // partialsIdx must have exactly 2*WGS entries each.
 

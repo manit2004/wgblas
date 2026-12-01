@@ -12,9 +12,9 @@
 // or data-dependent rescaling (the running-max SLASSQ update this replaced
 // divided on every element and made the kernel compute-bound), and partials
 // merge by plain addition — the same 4-way-ILP + tree-reduction shape as
-// sasum. reduction/scaledSum.wgsl adds the partials and combines the three
+// sasum. reduction/scaledSum.wesl adds the partials and combines the three
 // sums into the norm.
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/scaledSum.wesl.
 
 @group(0) @binding(0) var<storage, read>       x:        array<f32>;
 @group(0) @binding(1) var<storage, read_write> partials: array<f32>; // 3 per workgroup: big, medium, small

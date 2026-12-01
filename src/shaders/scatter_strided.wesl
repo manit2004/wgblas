@@ -1,5 +1,5 @@
 // scatter_strided: dst[i * inc] = src[i], i < n — the inverse of
-// gather_strided.wgsl. strsv uses it to copy the contiguous solution
+// gather_strided.wesl. strsv uses it to copy the contiguous solution
 // buffer back into a possibly strided x, leaving the stride gaps untouched.
 
 @group(0) @binding(0) var<storage, read>       src: array<f32>;

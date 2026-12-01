@@ -106,8 +106,8 @@ var<workgroup> tile_idx: array<u32, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -190,8 +190,8 @@ var<workgroup> tile_idx: array<u32, 64>;
   }
 }
 
-// Double-double arithmetic via Dekker's algorithm \u2014 an alternative to
-// f64add.wgsl's bit-exact IEEE-754 emulation. Doesn't touch that path.
+// Double-double arithmetic via Dekker's algorithm: how the d* routines
+// emulate f64.
 //
 // A double-double number is a pair (hi, lo) of f32 with hi+lo approximating
 // a higher-precision value, hi holding the leading bits and lo the rounding
@@ -221,4 +221,4 @@ fn ddGreater(a: DD, b: DD) -> bool {
 // involved, so (like ddGreater) this needs no protection.
 fn ddEqual(a: DD, b: DD) -> bool {
   return a.hi == b.hi && a.lo == b.lo;
-}`;import{uploadBuffer as y,createStorageBuffer as v,createParamsBuffer as W,createResultBuffer as P,stageReadback as F,destroyBuffers as e}from"./core.js";import{createBindGroup as k}from"./core.js";import{runComputePasses as T,submit as N}from"./core.js";import{extractTimestamp as R}from"./core.js";import{extractResult as M}from"./core.js";import{getPipeline as G}from"./core.js";import{GpuVector as j}from"./core.js";import{splitDoubleDouble as z}from"./core.js";import{WGS as _}from"./core.js";import{requireGpuDevice as C,requireSameDevice as O}from"./core.js";async function U(i,b,a,p){let r=a instanceof j;if(C(i),O(i,"idamax",{x:a}),!Number.isInteger(b)||!Number.isInteger(p))throw new Error("n and incx must be integers.");if(p<=0)throw new Error("incx must be positive.");if(!r&&!(a instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(r&&a.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(b<=0)return{index:-1};if(a.length<(b-1)*p+1)throw new Error("x does not have enough elements for the given n and incx.");let x=await G(i,"idamax","idamax_main"),m=await G(i,"reduction/argmaxF64","reduce_f64"),t=null,l=null,o=null,s=null,d=null,n=null,f=null,u=null;try{if(r)t=a._buf,l=a._loBuf;else{let{hi:V,lo:H}=z(a);t=y(i,V,"idamax-xHi",!1),l=y(i,H,"idamax-xLo",!1)}o=v(i,2*_*4,"idamax-partials-val-hi"),s=v(i,2*_*4,"idamax-partials-val-lo"),d=v(i,2*_*4,"idamax-partials-idx"),n=P(i,4,"idamax-result"),f=W(i,[{value:b,type:"u32"},{value:p,type:"u32"}],"idamax-params");let E=k(i,x.getBindGroupLayout(0),[t,l,o,s,d,f]),B=k(i,m.getBindGroupLayout(0),[o,s,d,n]),{commandEncoder:g,ts:S}=T(i,[{pipeline:x,bindGroup:E,workgroups:2*_},{pipeline:m,bindGroup:B,workgroups:1}]);u=F(i,g,n),N(i,g);let L=M(u,Uint32Array);u=null;let[c,A]=await Promise.all([R(S),L]),h=A[0];return c!==void 0?{index:h,gpuTimeMs:c}:{index:h}}finally{!r&&t&&e(t),!r&&l&&e(l),o&&e(o),s&&e(s),d&&e(d),n&&e(n),f&&e(f),u&&e(u)}}Object.assign(J,{idamax:D,"reduction/argmaxF64":w});export{U as idamax};
+}`;import{uploadBuffer as y,createStorageBuffer as v,createParamsBuffer as I,createResultBuffer as P,stageReadback as F,destroyBuffers as e}from"./core.js";import{createBindGroup as k}from"./core.js";import{runComputePasses as T,submit as N}from"./core.js";import{extractTimestamp as R}from"./core.js";import{extractResult as M}from"./core.js";import{getPipeline as G}from"./core.js";import{GpuVector as j}from"./core.js";import{splitDoubleDouble as z}from"./core.js";import{WGS as _}from"./core.js";import{requireGpuDevice as C,requireSameDevice as O}from"./core.js";async function U(i,b,a,p){let r=a instanceof j;if(C(i),O(i,"idamax",{x:a}),!Number.isInteger(b)||!Number.isInteger(p))throw new Error("n and incx must be integers.");if(p<=0)throw new Error("incx must be positive.");if(!r&&!(a instanceof Float64Array))throw new Error("x must be a Float64Array or GpuVector.");if(r&&a.dtype!==Float64Array)throw new Error("x must be a Float64Array-backed GpuVector.");if(b<=0)return{index:-1};if(a.length<(b-1)*p+1)throw new Error("x does not have enough elements for the given n and incx.");let x=await G(i,"idamax","idamax_main"),m=await G(i,"reduction/argmaxF64","reduce_f64"),t=null,l=null,o=null,s=null,d=null,n=null,f=null,u=null;try{if(r)t=a._buf,l=a._loBuf;else{let{hi:V,lo:H}=z(a);t=y(i,V,"idamax-xHi",!1),l=y(i,H,"idamax-xLo",!1)}o=v(i,2*_*4,"idamax-partials-val-hi"),s=v(i,2*_*4,"idamax-partials-val-lo"),d=v(i,2*_*4,"idamax-partials-idx"),n=P(i,4,"idamax-result"),f=I(i,[{value:b,type:"u32"},{value:p,type:"u32"}],"idamax-params");let B=k(i,x.getBindGroupLayout(0),[t,l,o,s,d,f]),S=k(i,m.getBindGroupLayout(0),[o,s,d,n]),{commandEncoder:g,ts:L}=T(i,[{pipeline:x,bindGroup:B,workgroups:2*_},{pipeline:m,bindGroup:S,workgroups:1}]);u=F(i,g,n),N(i,g);let A=M(u,Uint32Array);u=null;let[c,E]=await Promise.all([R(L),A]),h=E[0];return c!==void 0?{index:h,gpuTimeMs:c}:{index:h}}finally{!r&&t&&e(t),!r&&l&&e(l),o&&e(o),s&&e(s),d&&e(d),n&&e(n),f&&e(f),u&&e(u)}}Object.assign(J,{idamax:D,"reduction/argmaxF64":w});export{U as idamax};

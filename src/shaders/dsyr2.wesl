@@ -5,7 +5,7 @@
 // of A (grid-stride over rows); within a row, ddMulProtected/ddAddProtected
 // each carry a workgroupBarrier(), so the column loop uses the same
 // uniform-main + ragged-tail split dsyr.wesl uses over its *stored* range,
-// rather than ssyr2.wgsl's 4-way ILP unroll.
+// rather than ssyr2.wesl's 4-way ILP unroll.
 
 import package::f64::dekker::DD;
 import package::f64::utils::add::ddAddProtected;

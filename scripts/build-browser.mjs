@@ -2,7 +2,6 @@ import esbuild from "esbuild";
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   mkdirSync,
   readdirSync,
   rmSync,
@@ -91,19 +90,11 @@ const coreEntry = [
   `export { shaderSources } from "${REGISTRY}";`,
 ].join("\n");
 
-// A shader's file: .wesl when it has imports, .wgsl when it's plain WGSL.
-const shaderFile = (name) =>
-  existsSync(join(root, "src/shaders", `${name}.wesl`))
-    ? `${name}.wesl`
-    : `${name}.wgsl`;
-
 const routineEntry = (name) => {
   const shaders = Object.keys(routineShaders[name]);
   return [
     `import { shaderSources } from "${REGISTRY}";`,
-    ...shaders.map(
-      (s, i) => `import s${i} from "./src/shaders/${shaderFile(s)}";`,
-    ),
+    ...shaders.map((s, i) => `import s${i} from "./src/shaders/${s}.wesl";`),
     `Object.assign(shaderSources, {`,
     ...shaders.map((s, i) => `  ${JSON.stringify(s)}: s${i},`),
     `});`,

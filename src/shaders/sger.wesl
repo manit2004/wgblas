@@ -16,7 +16,7 @@ struct Params {
 @group(0) @binding(3) var<uniform> params: Params;
 
 const WGS: u32 = 64u;
-// Aligned row walk — see ssyr.wgsl for why. Here it's lda padding that
+// Aligned row walk — see ssyr.wesl for why. Here it's lda padding that
 // knocks row starts off the 128-byte boundary.
 const ALIGN_MASK: u32 = ~31u;
 

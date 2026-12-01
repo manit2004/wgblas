@@ -4,7 +4,7 @@
  *
  * WGSL has no import mechanism, so each shader necessarily declares its own
  * copy of these values. That makes them a silent-corruption hazard: change
- * `BM` in `sgemm_large.wgsl` without changing `BM_LARGE` here and the host
+ * `BM` in `sgemm_large.wesl` without changing `BM_LARGE` here and the host
  * dispatches the wrong grid — too few workgroups computes part of the matrix
  * and reports success. Hoisting them here removes the JS-to-JS duplication;
  * `tests/utils/test.constants.js` closes the remaining JS-to-WGSL gap
@@ -18,13 +18,13 @@
 
 // --- gemm block tiles ------------------------------------------------------
 
-/** `BM` in sgemm_small.wgsl. */
+/** `BM` in sgemm_small.wesl. */
 export const BM_SMALL = 32;
-/** `BN` in sgemm_small.wgsl. */
+/** `BN` in sgemm_small.wesl. */
 export const BN_SMALL = 32;
-/** `BM` in sgemm_large.wgsl. */
+/** `BM` in sgemm_large.wesl. */
 export const BM_LARGE = 64;
-/** `BN` in sgemm_large.wgsl. */
+/** `BN` in sgemm_large.wesl. */
 export const BN_LARGE = 64;
 
 /**
@@ -46,32 +46,32 @@ export const WGS = 64;
 
 /**
  * Rows per split-K chunk for the column-per-thread Level 2 kernels
- * (strmv_t.wgsl, sgemv_t.wgsl). JS-only: passed to the shader as a param.
+ * (strmv_t.wesl, sgemv_t.wesl). JS-only: passed to the shader as a param.
  * Small enough that n=4096 gives 16 chunks (~65K threads in flight), large
  * enough that the reduce pass stays cheap.
  */
 export const SPLITK_CHUNK_ROWS = 256;
 
-/** `TILE` in ssymv.wgsl — side of the square tiles the stored triangle is cut into. */
+/** `TILE` in ssymv.wesl — side of the square tiles the stored triangle is cut into. */
 export const SSYMV_TILE = 32;
 
 // --- 2D helper kernels -----------------------------------------------------
 
 /**
- * `@workgroup_size(8, 8)` in symmetrize.wgsl, triangularize.wgsl and
- * block_transfer.wgsl, and the size `calcWorkgroups` divides by per dimension
+ * `@workgroup_size(8, 8)` in symmetrize.wesl, triangularize.wesl and
+ * block_transfer.wesl, and the size `calcWorkgroups` divides by per dimension
  * for a 2D dispatch.
  */
 export const TILE_WG_2D = 8;
 
 // --- triangular solve ------------------------------------------------------
 
-/** `BLOCK_SIZE` in strsv_invert_block.wgsl — the diagonal block order. */
+/** `BLOCK_SIZE` in strsv_invert_block.wesl — the diagonal block order. */
 export const BLOCK_SIZE = 64;
 
-/** `TILE_ROWS` in strsv_step.wgsl — remaining rows each workgroup updates. */
+/** `TILE_ROWS` in strsv_step.wesl — remaining rows each workgroup updates. */
 export const STRSV_TILE_ROWS = 64;
-/** `RHS_PER_WG` in strsm_small.wgsl — right-hand sides solved per workgroup. */
+/** `RHS_PER_WG` in strsm_small.wesl — right-hand sides solved per workgroup. */
 export const STRSM_SMALL_RHS_PER_WG = 4;
 /** `PARTIAL_LEN` in dnrm2.wesl and reduction/scaledSumF64.wesl — floats per workgroup partial (three DD sums + Inf/NaN flag). */
 export const DNRM2_PARTIAL_LEN = 7;

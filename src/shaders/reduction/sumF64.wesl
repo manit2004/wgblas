@@ -1,6 +1,6 @@
 // sum reduction (f64, double-double): collapses 2*WGS partial (hi, lo) pairs
 // into one, using ddAddProtected instead of plain f32 `+` (see
-// reduction/sum.wgsl for the f32 original this mirrors).
+// reduction/sum.wesl for the f32 original this mirrors).
 // dispatch: 1 workgroup of WGS threads. partialsHi/partialsLo must have
 // exactly 2*WGS entries each. See f64/utils/add.wesl for why plain ddAdd
 // isn't safe.

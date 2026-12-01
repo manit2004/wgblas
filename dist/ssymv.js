@@ -11,7 +11,7 @@ import{shaderSources as mr}from"./core.js";var N=`
 // n\xB2 elements, the mirrored half lda-strided.)
 //
 // Several tiles feed the same rows, and WGSL has no f32 atomics, so each
-// contribution goes to its own partial slot and reduce_partials.wgsl sums
+// contribution goes to its own partial slot and reduce_partials.wesl sums
 // them and applies alpha/beta. With p >= q the stored-block pair of a tile:
 // the tile adds slot q to block p's rows and slot p to block q's rows (one
 // slot only, p, when p == q). Every (block, slot) pair is written exactly

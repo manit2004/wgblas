@@ -23,7 +23,7 @@ struct Params {
 
 const WGS: u32 = 64u;
 
-// Aligned row walk \u2014 see ssyr.wgsl for why.
+// Aligned row walk \u2014 see ssyr.wesl for why.
 const ALIGN_MASK: u32 = ~31u;
 
 fn update(idx: u32, xi: f32, yi: f32, col: u32) {

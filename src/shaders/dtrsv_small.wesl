@@ -1,5 +1,5 @@
 // dtrsv_small: substitution over one 64-row diagonal block, double-double
-// (Dekker) f64 — the f64 counterpart of strsm_small.wgsl as strsv uses it.
+// (Dekker) f64 — the f64 counterpart of strsm_small.wesl as strsv uses it.
 // Two modes, picked by the uniform `invert` param:
 //   solve  (invert = 0): one block of the system, in place on x through a
 //          strided view (dtrsv's whole solve when n <= 64, and each diagonal
@@ -12,13 +12,13 @@
 //          diagonal are structural zeros, so a workgroup's steps start at
 //          its first column — and every row is written, zeros included.
 // An effectively-upper block is reversed into a lower one first (J·U·J, as
-// in strsv_invert_block.wgsl), so the loop always runs forward.
+// in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // Thread (i, r) owns row i of right-hand side r. Step j: every thread forms
 // b_i / L_ii (as b_i times the reciprocal it computed up front), row j's
 // owner publishes it as x_j, and every row below folds it in,
 // b_i -= L_ij·x_j. The protected ops carry a workgroupBarrier(), so every
-// thread makes the same calls and selects — strsm_small.wgsl's 4×4 chunking
+// thread makes the same calls and selects — strsm_small.wesl's 4×4 chunking
 // would add protected ops, not save barriers. (The per-column inversion
 // this replaced ran a 64-lane tree reduction plus a division per step:
 // ~38 barriers per step against ~9 here.)

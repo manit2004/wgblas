@@ -41,13 +41,7 @@ test("shader module list", () => {
   const shaderDir = new URL("../../../src/shaders/", import.meta.url);
   const sources = [...shaderModules.map((m) => m.name), ...libraryNames].map(
     (name) => {
-      for (const ext of ["wesl", "wgsl"])
-        try {
-          return readFileSync(new URL(`${name}.${ext}`, shaderDir), "utf8");
-        } catch {
-          // the other extension
-        }
-      throw new Error(`no source for ${name}`);
+      return readFileSync(new URL(`${name}.wesl`, shaderDir), "utf8");
     },
   );
   for (const lib of libraryNames) {

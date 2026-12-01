@@ -1,8 +1,8 @@
 // dsymv_tile (pass 1 of 2): y = alpha * A * x + beta * y, double-double
-// (Dekker) f64 emulation of ssymv.wgsl — A n×n symmetric with only its lower
+// (Dekker) f64 emulation of ssymv.wesl — A n×n symmetric with only its lower
 // (uplo=0) or upper (uplo=1) triangle stored; A and x are (hi, lo) f32 pairs.
 //
-// Same tiling as ssymv.wgsl: one workgroup per TILE×TILE tile of the stored
+// Same tiling as ssymv.wesl: one workgroup per TILE×TILE tile of the stored
 // triangle, read once with coalesced loads, applied as tile·x (to the tile's
 // rows) and, off the diagonal, as tileᵀ·x (to its columns: the mirrored half
 // A[j,i] = A[i,j]). So A is read once, half of n², and never through a

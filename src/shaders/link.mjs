@@ -30,7 +30,7 @@ function allSources() {
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory()
           ? walk(join(dir, e.name))
-          : /\.w[eg]sl$/.test(e.name)
+          : /\.wesl$/.test(e.name)
             ? [join(dir, e.name)]
             : [],
       );
@@ -52,7 +52,7 @@ function allSources() {
  */
 export function shaderNames() {
   return Object.keys(allSources()).map((key) =>
-    key.slice(2).replace(/\.w[eg]sl$/, ""),
+    key.slice(2).replace(/\.wesl$/, ""),
   );
 }
 

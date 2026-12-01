@@ -1,13 +1,13 @@
 // dgemm_large: C = alpha * op(A) * op(B) + beta * C — double-double (Dekker)
-// f64 emulation of sgemm_large.wgsl, same tile config and structure:
+// f64 emulation of sgemm_large.wesl, same tile config and structure:
 // BM=BN=64, BK=8, TM=8, TN=4, 128 threads.
 //
 // NOT DISPATCHED: ~2x slower than dgemm_small.wesl at every size from 128 to
 // 2048 on a GTX 1650 (see dgemm.mjs). Kept, unregistered, to re-measure on
 // other GPUs.
 //
-// Same two unavoidable differences from sgemm_large.wgsl as dgemm_small.wesl
-// has from sgemm_small.wgsl: vec4 views on the Hi halves only (Lo too would
+// Same two unavoidable differences from sgemm_large.wesl as dgemm_small.wesl
+// has from sgemm_small.wesl: vec4 views on the Hi halves only (Lo too would
 // exceed maxStorageBuffersPerShaderStage = 8), and protected multiply-
 // accumulate with a clamped-index final write for barrier uniformity.
 

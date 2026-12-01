@@ -3,7 +3,7 @@ import{shaderSources as hr}from"./core.js";var we=`
 // strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE \xD7
 // BLOCK_SIZE diagonal block of op(A), one workgroup per block (dispatch
 // x = numBlocks), writing each to a dense COLUMN-major scratch region of
-// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wgsl's matvec then reads each
+// Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wesl's matvec then reads each
 // column coalesced across its lanes.
 // Shared by strsv and strsm.
 //
@@ -26,7 +26,7 @@ import{shaderSources as hr}from"./core.js";var we=`
 // XOR-swizzled (see \`at\`) so both row and column walks are conflict-free.
 //
 // Every row of a column is written, the structural zeros as literal 0 \u2014
-// strsv_step.wgsl's and strsm's dense matvecs depend on that.
+// strsv_step.wesl's and strsm's dense matvecs depend on that.
 @group(0) @binding(0) var<storage, read> A: array<f32>;
 
 @group(0) @binding(1) var<storage, read_write> Ainv: array<f32>;
@@ -240,7 +240,7 @@ fn colRowDot(c: u32, r: u32, k0: u32, k1: u32) -> f32 {
 // chunk instead of per row (each barrier step cost ~0.2 \xB5s, the rows'
 // dependency chain dominated).
 // An effectively-upper system is reversed into a lower one first (J\xB7U\xB7J,
-// as in strsv_invert_block.wgsl), so the loop always runs forward.
+// as in strsv_invert_block.wesl), so the loop always runs forward.
 //
 // op(A) is staged as a column-packed lower triangle, so step j's reads \u2014
 // column j, rows below it, one per lane \u2014 are contiguous and conflict-free.
@@ -441,10 +441,10 @@ struct Params {
 }`;var be=`
 
 // sgemm_small: C = alpha * op(A) * op(B) + beta * C \u2014 small-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_large.wesl).
 // BM=BN=32, BK=8, TM=TN=2 \u2014 wins over the large tile below a 6x6=36
 // workgroup grid of 64-tiles, where the large tile doesn't have enough
-// workgroups to fill the GPU. Same structure as sgemm_large.wgsl (2D
+// workgroups to fill the GPU. Same structure as sgemm_large.wesl (2D
 // register-blocked, shared-memory-tiled), just smaller.
 //
 // A and B are bound twice \u2014 scalar array<f32> and array<vec4<f32>> views of
@@ -770,7 +770,7 @@ fn termOf(p: f32, k: u32, row: u32) -> f32 {
 }`;var xe=`
 
 // sgemm_large: C = alpha * op(A) * op(B) + beta * C \u2014 large-tile half of
-// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wgsl).
+// the two-tier autotuned dispatch (see sgemm.mjs and sgemm_small.wesl).
 // BM=BN=64, BK=8, TM=8, TN=4 (128 threads/workgroup) \u2014 the kernel 9
 // autotuning winner (temp/autotune_sweep.mjs, temp/gen_sweep_kernel.mjs,
 // swept BM/BN/BK/TM/TN and warp-tiled variants), +69% over the old BM=32

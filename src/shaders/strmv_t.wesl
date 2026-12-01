@@ -4,13 +4,13 @@
 // lower, j <= i for upper.
 //
 // One thread per output i (a column of A), so at each step j the 64 lanes
-// of a workgroup read A[j*lda + i..i+63] — contiguous, coalesced. strmv.wgsl
+// of a workgroup read A[j*lda + i..i+63] — contiguous, coalesced. strmv.wesl
 // used one workgroup per i with lanes walking j, which strided every lane by
 // lda (one memory transaction per element).
 //
 // Rows are split into chunks along wid.y (split-K) so there are enough
 // workgroups in flight to saturate memory; each chunk writes its share to
-// partial[chunk*n + i] and reduce_partials.wgsl sums them. With a single
+// partial[chunk*n + i] and reduce_partials.wesl sums them. With a single
 // chunk (`direct` = 1) the result goes straight to y and no second pass runs.
 //
 // Lanes outside a column's stored range (or past n) keep loading — their

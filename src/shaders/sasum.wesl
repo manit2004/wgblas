@@ -1,5 +1,5 @@
 // sasum: result = sum(|x[i]|)
-// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/abssum.wgsl.
+// pass 1 dispatches exactly 2 * WGS workgroups; pass 2 uses reduction/sum.wesl.
 
 @group(0) @binding(0) var<storage, read>       x:        array<f32>;
 @group(0) @binding(1) var<storage, read_write> partials: array<f32>;

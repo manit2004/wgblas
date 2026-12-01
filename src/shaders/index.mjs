@@ -1,14 +1,14 @@
 /**
  * ## Structure
  *
- * `shaders/*.wgsl`, `shaders/*.wesl` — the compute shaders: one per routine for the simple cases (sscal, saxpy,
+ * `shaders/*.wesl` — the compute shaders: one per routine for the simple cases (sscal, saxpy,
  * sdot, …), several for routines that pick a kernel by shape or orientation (`sgemv_n`/`sgemv_t`,
  * `sgemm_small`/`sgemm_large`, …), plus shared passes (`reduce_partials`, `gather_strided`,
  * `scatter_strided`, `block_transfer`, …). Two subfolders hold code with no routine of its own:
  *
  * - `reduction/` — second-pass reductions over per-workgroup partials (`sum`, `argmax`,
  *   `scaledSum` and their `F64` versions).
- * - `f64/` — the double-double library: `dekker.wgsl` (the DD type) and `utils/` (`add`,
+ * - `f64/` — the double-double library: `dekker.wesl` (the DD type) and `utils/` (`add`,
  *   `multiply`, `divide`, `sqrt`, `abs`, `greater`, `equal`, `batch`). These have no
  *   `@compute` entry point; the f64 kernels import what they use from them.
  *
@@ -17,8 +17,8 @@
  * Shaders are [WESL](https://wesl-lang.dev): WGSL plus `import`. A shader that uses another
  * file's code imports it by name (`import package::f64::utils::add::ddAddProtected;`, with
  * `package::` this folder, as `wesl.toml` at the repository root says) and the linker emits
- * one plain WGSL module with only the declarations the kernel reaches. A file with imports is
- * `.wesl`; one without is plain WGSL and stays `.wgsl`.
+ * one plain WGSL module with only the declarations the kernel reaches. Every source is
+ * `.wesl`, imports or not; only the linked output is WGSL.
  *
  * Linking happens before WebGPU sees a shader, in one place: `link.mjs`. In Node.js,
  * `getPipeline()` links a shader on its first use (and maps compile errors back to the WESL
@@ -81,40 +81,40 @@
  */
 export const routineShaders = {};
 
-import sscal from "./sscal.wgsl";
+import sscal from "./sscal.wesl";
 routineShaders.sscal = { sscal };
 
-import cscal from "./cscal.wgsl";
+import cscal from "./cscal.wesl";
 routineShaders.cscal = { cscal };
 
-import sswap from "./sswap.wgsl";
+import sswap from "./sswap.wesl";
 routineShaders.sswap = { sswap };
 
-import dswap from "./dswap.wgsl"; // f64 sibling of sswap — pure data movement, no arithmetic, no reduction/barrier shader needed
+import dswap from "./dswap.wesl"; // f64 sibling of sswap — pure data movement, no arithmetic, no reduction/barrier shader needed
 routineShaders.dswap = { dswap };
 
-import saxpy from "./saxpy.wgsl";
+import saxpy from "./saxpy.wesl";
 routineShaders.saxpy = { saxpy };
 
-import scopy from "./scopy.wgsl";
+import scopy from "./scopy.wesl";
 routineShaders.scopy = { scopy };
 
-import dcopy from "./dcopy.wgsl"; // f64 sibling of scopy — pure data movement, no arithmetic, no reduction/barrier shader needed
+import dcopy from "./dcopy.wesl"; // f64 sibling of scopy — pure data movement, no arithmetic, no reduction/barrier shader needed
 routineShaders.dcopy = { dcopy };
 
-import sdot from "./sdot.wgsl";
-import sum from "./reduction/sum.wgsl";
+import sdot from "./sdot.wesl";
+import sum from "./reduction/sum.wesl";
 routineShaders.sdot = { sdot, "reduction/sum": sum };
 
-import sasum from "./sasum.wgsl";
+import sasum from "./sasum.wesl";
 routineShaders.sasum = { sasum, "reduction/sum": sum };
 
-import snrm2 from "./snrm2.wgsl";
-import scaledSum from "./reduction/scaledSum.wgsl";
+import snrm2 from "./snrm2.wesl";
+import scaledSum from "./reduction/scaledSum.wesl";
 routineShaders.snrm2 = { snrm2, "reduction/scaledSum": scaledSum };
 
-import isamax from "./isamax.wgsl";
-import argmax from "./reduction/argmax.wgsl";
+import isamax from "./isamax.wesl";
+import argmax from "./reduction/argmax.wesl";
 routineShaders.isamax = { isamax, "reduction/argmax": argmax };
 
 import dasum from "./dasum.wesl";
@@ -147,7 +147,7 @@ routineShaders.idamax = {
   "reduction/argmaxF64": argmaxF64,
 };
 
-import srot from "./srot.wgsl";
+import srot from "./srot.wesl";
 routineShaders.srot = { srot };
 
 import drot from "./drot.wesl"; // f64 sibling of srot — four ddMulProtected + two ddAddProtected per element, no reduction shader needed
@@ -155,7 +155,7 @@ routineShaders.drot = {
   drot,
 };
 
-import srotm from "./srotm.wgsl";
+import srotm from "./srotm.wesl";
 routineShaders.srotm = { srotm };
 
 import drotm from "./drotm.wesl"; // f64 sibling of srotm — four ddMulProtected + two ddAddProtected per element, no reduction shader needed
@@ -170,23 +170,23 @@ routineShaders.dnrm2 = {
   "reduction/scaledSumF64": scaledSumF64,
 };
 
-import reduce_partials from "./reduce_partials.wgsl"; // second pass for the split-K Level 2 kernels
-import sgemv_n from "./sgemv_n.wgsl";
-import sgemv_t from "./sgemv_t.wgsl";
+import reduce_partials from "./reduce_partials.wesl"; // second pass for the split-K Level 2 kernels
+import sgemv_n from "./sgemv_n.wesl";
+import sgemv_t from "./sgemv_t.wesl";
 routineShaders.sgemv = { sgemv_n, sgemv_t, reduce_partials }; // sgemv_n or sgemv_t by trans; transpose may add reduce_partials
 
-import gather_strided from "./gather_strided.wgsl"; // packs a strided vector once before an O(n²) Level 2 kernel (util/strided.mjs)
-import ssymv from "./ssymv.wgsl";
+import gather_strided from "./gather_strided.wesl"; // packs a strided vector once before an O(n²) Level 2 kernel (util/strided.mjs)
+import ssymv from "./ssymv.wesl";
 routineShaders.ssymv = { ssymv, reduce_partials, gather_strided };
 
-import strmv from "./strmv.wgsl";
-import strmv_t from "./strmv_t.wgsl"; // transpose path: one thread per output column (coalesced), split-K over rows
+import strmv from "./strmv.wesl";
+import strmv_t from "./strmv_t.wesl"; // transpose path: one thread per output column (coalesced), split-K over rows
 routineShaders.strmv = { strmv, strmv_t, reduce_partials, gather_strided };
 
-import strsv_invert_block from "./strsv_invert_block.wgsl";
-import strsv_step from "./strsv_step.wgsl"; // one fused solve-and-update dispatch per block
-import scatter_strided from "./scatter_strided.wgsl"; // copies the contiguous solution back into a strided x
-import strsm_small from "./strsm_small.wgsl"; // n <= 64: the whole solve in one substitution dispatch (strsv and strsm)
+import strsv_invert_block from "./strsv_invert_block.wesl";
+import strsv_step from "./strsv_step.wesl"; // one fused solve-and-update dispatch per block
+import scatter_strided from "./scatter_strided.wesl"; // copies the contiguous solution back into a strided x
+import strsm_small from "./strsm_small.wesl"; // n <= 64: the whole solve in one substitution dispatch (strsv and strsm)
 routineShaders.strsv = {
   strsv_invert_block,
   strsv_step,
@@ -194,7 +194,7 @@ routineShaders.strsv = {
   strsm_small,
 };
 
-import sger from "./sger.wgsl";
+import sger from "./sger.wesl";
 routineShaders.sger = { sger, gather_strided };
 
 import dger from "./dger.wesl"; // f64 sibling of sger — one ddMulProtected + one ddMulProtected + one ddAddProtected per element, no reduction shader needed
@@ -203,7 +203,7 @@ routineShaders.dger = {
   gather_strided, // packs a strided y once (both DD halves), as sger does
 };
 
-import ssyr from "./ssyr.wgsl";
+import ssyr from "./ssyr.wesl";
 routineShaders.ssyr = { ssyr, gather_strided };
 
 import dsyr from "./dsyr.wesl"; // f64 sibling of ssyr — two ddMulProtected + one ddAddProtected per element, no reduction shader needed
@@ -212,7 +212,7 @@ routineShaders.dsyr = {
   gather_strided, // packs strided vectors once (both DD halves), as ssyr does
 };
 
-import ssyr2 from "./ssyr2.wgsl";
+import ssyr2 from "./ssyr2.wesl";
 routineShaders.ssyr2 = { ssyr2, gather_strided };
 
 import dsyr2 from "./dsyr2.wesl"; // f64 sibling of ssyr2 — two ddMulProtected + two ddAddProtected per element, no reduction shader needed
@@ -265,18 +265,18 @@ routineShaders.dgemmtr = routineShaders.dgemm; // dgemm's kernels with their tri
 routineShaders.dsyrk = routineShaders.dgemm; // no shader of its own — rides on dgemmtr's (dgemm's), as ssyrk does on sgemm's
 routineShaders.dsyr2k = routineShaders.dgemm; // two dgemmtr passes, as ssyr2k does on sgemm's
 
-import sgemm_small from "./sgemm_small.wgsl";
-import sgemm_large from "./sgemm_large.wgsl";
+import sgemm_small from "./sgemm_small.wesl";
+import sgemm_large from "./sgemm_large.wesl";
 routineShaders.sgemm = { sgemm_small, sgemm_large }; // one or the other, picked by a tile-size threshold
 
 routineShaders.sgemmtr = { sgemm_small, sgemm_large }; // sgemm's kernels with a triangle mask (uplo)
 routineShaders.ssyrk = { sgemm_small, sgemm_large }; // no shader of its own — rides on sgemm's
 routineShaders.ssyr2k = { sgemm_small, sgemm_large }; // no shader of its own — rides on sgemm's
 
-import symmetrize from "./symmetrize.wgsl";
+import symmetrize from "./symmetrize.wesl";
 routineShaders.ssymm = { sgemm_small, sgemm_large, symmetrize };
 
-import triangularize from "./triangularize.wgsl";
+import triangularize from "./triangularize.wesl";
 routineShaders.strmm = { sgemm_small, sgemm_large, triangularize };
 
 // The f64 pair: dgemm's kernel, and the same symmetrize/triangularize passes,
@@ -284,7 +284,7 @@ routineShaders.strmm = { sgemm_small, sgemm_large, triangularize };
 routineShaders.dsymm = { ...routineShaders.dgemm, symmetrize };
 routineShaders.dtrmm = { ...routineShaders.dgemm, triangularize };
 
-import blockTransfer from "./block_transfer.wgsl";
+import blockTransfer from "./block_transfer.wesl";
 routineShaders.strsm = {
   strsv_invert_block,
   strsm_small,

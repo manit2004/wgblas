@@ -1,7 +1,7 @@
 // dgemv_n: y := alpha * A * x + beta * y, double-double (Dekker) f64
 // emulation of sgemv_n (matrix-vector product, no transpose). A, x, y,
 // alpha, and beta are each split into an f32 (hi, lo) pair; WGSL has no f64
-// type. Same one-workgroup-per-output-row shape as sgemv_n.wgsl (grid-stride
+// type. Same one-workgroup-per-output-row shape as sgemv_n.wesl (grid-stride
 // over rows), but the per-row dot product is reduced via a full
 // within-workgroup DD tree reduction — the same reduction ddot.wesl uses to
 // combine 64 lanes down to one. The column loop runs four strides per

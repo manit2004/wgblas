@@ -1,5 +1,5 @@
 // dtrsv_step: one block of the blocked triangular solve in a single
-// dispatch, double-double (Dekker) f64 emulation of strsv_step.wgsl —
+// dispatch, double-double (Dekker) f64 emulation of strsv_step.wesl —
 // replaces the dtrsv_apply_inverse + dtrsv_update pair, halving the number
 // of sequential dispatches the solve is limited by.
 //

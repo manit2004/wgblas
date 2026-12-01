@@ -1,7 +1,7 @@
 // dgemv_t: y := alpha * A^T * x + beta * y, double-double (Dekker) f64
 // emulation of sgemv_t (matrix-vector product, transposed). A, x, y, alpha,
 // and beta are each split into an f32 (hi, lo) pair; WGSL has no f64 type.
-// Same one-thread-per-output-column shape as sgemv_t.wgsl, tiling over x
+// Same one-thread-per-output-column shape as sgemv_t.wesl, tiling over x
 // (length m) via shared memory, and the same split-K: rows are split into
 // chunks along wid.y, each chunk writing its share to
 // partialHi/Lo[chunk*n + col] for reduce_partials_f64.wesl to sum and scale
@@ -12,7 +12,7 @@
 // Because ddMulProtected/ddAddProtected each carry a workgroupBarrier(),
 // every thread in the workgroup — including ones whose column is out of
 // range (n not a multiple of WGS) — must call them the same number of
-// times: unlike sgemv_t.wgsl's early return for `col >= n`, out-of-range
+// times: unlike sgemv_t.wesl's early return for `col >= n`, out-of-range
 // threads here compute against a clamped dummy column unconditionally and
 // simply never write their result (same technique dger.wesl/ddot.wesl use
 // for their ragged tails). The chunk's row range depends only on wid.y, so

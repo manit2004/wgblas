@@ -1,4 +1,4 @@
-// dasum: sum(|x[i]|), double-double (Dekker). Same ILP=4 shape as sasum.wgsl;
+// dasum: sum(|x[i]|), double-double (Dekker). Same ILP=4 shape as sasum.wesl;
 // see f64/utils/add.wesl for ddAddProtected and why plain ddAdd isn't safe.
 // GpuVector input isn't pre-abs'd, so ddAbs() (f64/utils/abs.wesl) applies
 // unconditionally below.
