@@ -413,6 +413,86 @@ test("strsm many-block in-place paths (regression)", async (t) => {
           }
 });
 
+// From order 2048 and 1024 right-hand sides, the inverse path solves
+// recursively over the blocks (strsm.mjs): deep gemms reading each block's
+// solution from a packed copy of B, then one copy back into B. Order 2100 is
+// 33 blocks, the last 52 wide, so the recursion splits unevenly; 1030
+// right-hand sides and a padded ldb keep B's addressing unaligned. The full
+// residual (m·n·order) is too slow in JavaScript at this size, so it is
+// checked exactly on 12 sampled columns (side='left') or rows ('right'),
+// first and last included.
+test("strsm recursive path (regression)", async (t) => {
+  const N = 2100;
+  const OTHER = 1030;
+  const pad = 3;
+  const A = randomFloat32Array(N * N, -1 / N, 1 / N, 201);
+  for (let i = 0; i < N; i++) A[i * N + i] = 2;
+  const spread = (len) =>
+    Array.from({ length: 12 }, (_, k) => Math.round((k * (len - 1)) / 11));
+  for (const layout of ["row-major", "column-major"])
+    for (const side of ["left", "right"])
+      for (const uplo of ["lower", "upper"])
+        for (const transA of ["no-transpose", "transpose"]) {
+          const diag = transA === "transpose" ? "unit" : "non-unit";
+          await t.test(
+            `${layout} ${side} ${uplo} ${transA} ${diag}`,
+            async () => {
+              const m = side === "left" ? N : OTHER;
+              const n = side === "left" ? OTHER : N;
+              const cm = layout === "column-major";
+              const LD = (cm ? m : n) + pad;
+              const OUTER = cm ? n : m;
+              const a = {
+                side,
+                uplo,
+                transA,
+                diag,
+                m,
+                n,
+                alpha: 1.5,
+                A,
+                lda: N,
+                B: randomFloat32Array(OUTER * LD, -1, 1, 202),
+                ldb: LD,
+                layout,
+              };
+              const got = await strsm(
+                device,
+                a.side,
+                a.uplo,
+                a.transA,
+                a.diag,
+                a.m,
+                a.n,
+                a.alpha,
+                a.A,
+                a.lda,
+                a.B,
+                a.ldb,
+                a.layout,
+              );
+              const factor = backwardResidualFactor(
+                got,
+                null,
+                a,
+                side === "left" ? { cols: spread(n) } : { rows: spread(m) },
+              );
+              assert.ok(
+                factor <= THRESHOLD,
+                `backward residual factor ${factor} exceeds threshold ${THRESHOLD}`,
+              );
+              for (let o = 0; o < OUTER; o += 97)
+                for (let p = LD - pad; p < LD; p++)
+                  assert.equal(
+                    got.B[o * LD + p],
+                    a.B[o * LD + p],
+                    `padding element ${o * LD + p} changed`,
+                  );
+            },
+          );
+        }
+});
+
 // Small hand-picked scenarios loaded from edge-cases-column-major.json.
 test("strsm edge cases (column-major)", async (t) => {
   for (const tc of edgeCasesColumnMajor) {

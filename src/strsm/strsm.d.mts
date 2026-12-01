@@ -14,9 +14,12 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * Blocked over 64-row diagonal blocks, all in one compute pass: up to 8
  * blocks, each block is solved by substitution in place on `B` and a gemm
  * applies the trailing update; beyond that, every block's inverse is
- * computed up front (one parallel dispatch) and applied by gemm. A single
- * block (order <= 64) is one dispatch. A near-zero diagonal entry amplifies
- * error, same as any triangular solve.
+ * computed up front (one parallel dispatch) and applied by gemm. From order
+ * 2048 with at least 1024 right-hand sides, the solve recurses over the
+ * blocks instead, so most of its work runs as a few deep gemms (1.1–1.6×
+ * faster there, measured on a GTX 1650); it needs a temporary buffer the
+ * size of `B`. A single block (order <= 64) is one dispatch. A near-zero
+ * diagonal entry amplifies error, same as any triangular solve.
  *
  * **Infinity and NaN** land exactly where substitution-based BLAS (stdlib,
  * the reference BLAS) puts them for Float32Array calls: with a non-finite

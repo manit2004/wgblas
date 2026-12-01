@@ -53,6 +53,16 @@ function dispatch(pass, wg) {
 // between 8 blocks (n=512, substitution ahead) and 16 (n=1024, ~8% behind).
 const SUBSTITUTION_MAX_BLOCKS = 8;
 
+// From this order and this many right-hand sides on, the inverse path solves
+// recursively (see below) instead of updating the rest of B after every
+// block. Recursion moves most of the work into a few deep gemms, which pays
+// once B is wide enough for those gemms to fill the GPU: measured on a GTX
+// 1650 at 1.12–1.62× (order 2048–4096, 1024–4096 right-hand sides) and even
+// on an Intel Iris Xe; narrower B left a deep gemm with too few output tiles
+// (2048×64, k = 2048: 128 small tiles) and ran up to 1.4× slower.
+const RECURSIVE_MIN_ORDER = 2048;
+const RECURSIVE_MIN_RHS = 1024;
+
 // Encodes C := alpha*X*Y + beta*C (X mg×kg, Y kg×ng, C mg×ng views) as one
 // sgemm dispatch on `pass`. sgemm writes C row-addressed, so a column-
 // addressed C runs as C^T = Y^T * X^T instead — sgemm's own layout trick.
@@ -159,8 +169,10 @@ function encodeGemm(
 // SUBSTITUTION_MAX_BLOCKS blocks: strsm_small solves each block in place on
 // B, then a gemm does the trailing update (two dispatches per block). More:
 // strsv_invert_block inverts every block up front, then apply gemm, scatter
-// (block_transfer.wgsl) and update gemm per block. The gemms address B and A
-// in place through element offsets.
+// (block_transfer.wgsl) and update gemm per block — or, for a large order and
+// a wide B (RECURSIVE_MIN_ORDER, RECURSIVE_MIN_RHS), a recursive solve over
+// the blocks whose updates are a few deep gemms. The gemms address B and A in
+// place through element offsets.
 export async function strsm(
   device,
   side,
@@ -247,6 +259,10 @@ export async function strsm(
     (hasNonFinite(B, B.length) ||
       triangleHasNonFinite(A, aOrder, lda, uploEffA === "lower", isUnit));
   const useInverse = numBlocks > SUBSTITUTION_MAX_BLOCKS && !nonFinite;
+  const useRecursion =
+    useInverse &&
+    aOrder >= RECURSIVE_MIN_ORDER &&
+    otherLen >= RECURSIVE_MIN_RHS;
   const invertPipeline = useInverse
     ? await getPipeline(device, "strsv_invert_block")
     : null;
@@ -270,6 +286,7 @@ export async function strsm(
   let BBuffer = null;
   let AinvBuffer = null;
   let Xblock = null;
+  let Xall = null;
 
   const paramsBuffers = [];
   function params(entries, label) {
@@ -289,6 +306,9 @@ export async function strsm(
         numBlocks * BLOCK_SIZE * BLOCK_SIZE * 4,
         "strsm-Ainv",
       );
+    // The recursive solve's packed solution, B's shape (see below).
+    if (useRecursion)
+      Xall = createStorageBuffer(device, aOrder * otherLen * 4, "strsm-Xall");
     // The block just solved, packed, for the trailing update (which can't
     // bind B read-only while it writes B). Unused for one block.
     Xblock = createStorageBuffer(
@@ -450,39 +470,86 @@ export async function strsm(
         );
         pass.dispatchWorkgroups(numBlocks);
 
-        for (const blockStart of blockStarts) {
-          const blockEnd = Math.min(blockStart + BLOCK_SIZE, aOrder);
-          const blockLen = blockEnd - blockStart;
-          const blockIndex = blockStart / BLOCK_SIZE;
+        if (useRecursion) {
+          // Recursive over the blocks (Charara, Ltaief & Keyes, "Redesigning
+          // triangular dense matrix computations on GPUs", Euro-Par 2016):
+          // solve the first half, take it out of the second half with ONE
+          // gemm of depth k = half the order, solve the second half (backward
+          // solves mirror it). Same flops as a trailing update per block, but
+          // most of them land in a few deep gemms, and B is read and written
+          // O(log n) times instead of once per block.
+          //
+          // A gemm can't read B while it writes B (one buffer can't be bound
+          // read-only and writable in a dispatch), so every block's solution
+          // goes to Xall, a packed copy of B's shape, which the gemms read;
+          // one copy back into B at the end replaces a scatter per block.
+          const Xv = view(Xall, 0, otherLen, 1);
+          const leaf = (b) => {
+            const blockStart = b * BLOCK_SIZE;
+            const blockLen = Math.min(BLOCK_SIZE, aOrder - blockStart);
+            const ainvOff = b * BLOCK_SIZE * BLOCK_SIZE;
+            const Minv =
+              side === "left"
+                ? view(AinvBuffer, ainvOff, 1, BLOCK_SIZE)
+                : view(AinvBuffer, ainvOff, BLOCK_SIZE, 1);
+            // Structural zeros of the triangular inverse add exactly 0
+            // (sgemm's kTri 5/6), not 0 · Inf from an Infinity or NaN in B.
+            gemm(
+              Minv,
+              at(Bt, blockStart, 0),
+              at(Xv, blockStart, 0),
+              blockLen,
+              otherLen,
+              blockLen,
+              1,
+              0,
+              forward ? 5 : 6,
+            );
+          };
+          // Blocks [b0, b1), natural order.
+          const solveRange = (b0, b1) => {
+            if (b1 - b0 === 1) return leaf(b0);
+            const mid = b0 + Math.floor((b1 - b0) / 2);
+            const r0 = b0 * BLOCK_SIZE;
+            const rm = mid * BLOCK_SIZE;
+            const r1 = Math.min(b1 * BLOCK_SIZE, aOrder);
+            if (forward) {
+              solveRange(b0, mid);
+              // B[rm:r1] -= Lt[rm:r1, r0:rm] · X[r0:rm]
+              gemm(
+                at(Lt, rm, r0),
+                at(Xv, r0, 0),
+                at(Bt, rm, 0),
+                r1 - rm,
+                otherLen,
+                rm - r0,
+                -1,
+                1,
+              );
+              solveRange(mid, b1);
+            } else {
+              solveRange(mid, b1);
+              // B[r0:rm] -= Lt[r0:rm, rm:r1] · X[rm:r1]
+              gemm(
+                at(Lt, r0, rm),
+                at(Xv, rm, 0),
+                at(Bt, r0, 0),
+                rm - r0,
+                otherLen,
+                r1 - rm,
+                -1,
+                1,
+              );
+              solveRange(b0, mid);
+            }
+          };
+          solveRange(0, numBlocks);
 
-          // 1) apply: Xt := Lt_block^-1 * Bt[block], read straight out of B.
-          // Lt's diagonal block inverts to Ainv's block (side='left') or its
-          // transpose (side='right'); Ainv blocks are stored column-major.
-          const ainvOff = blockIndex * BLOCK_SIZE * BLOCK_SIZE;
-          const Minv =
-            side === "left"
-              ? view(AinvBuffer, ainvOff, 1, BLOCK_SIZE)
-              : view(AinvBuffer, ainvOff, BLOCK_SIZE, 1);
-          // The inverse is triangular like Lt — lower when solving forward —
-          // so its structural zeros must add exactly 0 (sgemm's kTri 5/6),
-          // not 0 · Inf = NaN from an Infinity or NaN in B.
-          gemm(
-            Minv,
-            at(Bt, blockStart, 0),
-            Xt,
-            blockLen,
-            otherLen,
-            blockLen,
-            1,
-            0,
-            forward ? 5 : 6,
-          );
-
-          // 2) scatter the solved block back into B.
-          const scatterParams = params(
+          // Every block's solution, back into B in one copy.
+          const copyParams = params(
             [
-              { value: blockStart, type: "u32" },
-              { value: blockLen, type: "u32" },
+              { value: 0, type: "u32" },
+              { value: aOrder, type: "u32" },
               { value: 0, type: "u32" },
               { value: otherLen, type: "u32" },
               { value: ldb, type: "u32" },
@@ -490,36 +557,91 @@ export async function strsm(
               { value: blockIsRow ? 1 : 0, type: "u32" },
               { value: 0, type: "u32" }, // overwrite
             ],
-            "strsm-scatter-params",
+            "strsm-copy-params",
           );
           pass.setPipeline(transferPipeline);
           pass.setBindGroup(
             0,
             createBindGroup(device, transferPipeline.getBindGroupLayout(0), [
-              Xblock,
+              Xall,
               BBuffer,
-              scatterParams,
+              copyParams,
             ]),
           );
-          dispatch(
-            pass,
-            requireWorkgroups(device, "strsm", blockLen, otherLen),
-          );
+          dispatch(pass, requireWorkgroups(device, "strsm", aOrder, otherLen));
+        } else {
+          // Per block: apply its inverse, scatter it into B, update the rest.
+          for (const blockStart of blockStarts) {
+            const blockEnd = Math.min(blockStart + BLOCK_SIZE, aOrder);
+            const blockLen = blockEnd - blockStart;
+            const blockIndex = blockStart / BLOCK_SIZE;
 
-          // 3) trailing update, in place: Bt[rest] -= Lt[rest, block] * Xt.
-          const rangeStart = forward ? blockEnd : 0;
-          const rangeEnd = forward ? aOrder : blockStart;
-          if (rangeStart >= rangeEnd) continue;
-          gemm(
-            at(Lt, rangeStart, blockStart),
-            Xt,
-            at(Bt, rangeStart, 0),
-            rangeEnd - rangeStart,
-            otherLen,
-            blockLen,
-            -1,
-            1,
-          );
+            // 1) apply: Xt := Lt_block^-1 * Bt[block], read straight out of B.
+            // Lt's diagonal block inverts to Ainv's block (side='left') or its
+            // transpose (side='right'); Ainv blocks are stored column-major.
+            const ainvOff = blockIndex * BLOCK_SIZE * BLOCK_SIZE;
+            const Minv =
+              side === "left"
+                ? view(AinvBuffer, ainvOff, 1, BLOCK_SIZE)
+                : view(AinvBuffer, ainvOff, BLOCK_SIZE, 1);
+            // The inverse is triangular like Lt — lower when solving forward —
+            // so its structural zeros must add exactly 0 (sgemm's kTri 5/6),
+            // not 0 · Inf = NaN from an Infinity or NaN in B.
+            gemm(
+              Minv,
+              at(Bt, blockStart, 0),
+              Xt,
+              blockLen,
+              otherLen,
+              blockLen,
+              1,
+              0,
+              forward ? 5 : 6,
+            );
+
+            // 2) scatter the solved block back into B.
+            const scatterParams = params(
+              [
+                { value: blockStart, type: "u32" },
+                { value: blockLen, type: "u32" },
+                { value: 0, type: "u32" },
+                { value: otherLen, type: "u32" },
+                { value: ldb, type: "u32" },
+                { value: bColMajor ? 1 : 0, type: "u32" },
+                { value: blockIsRow ? 1 : 0, type: "u32" },
+                { value: 0, type: "u32" }, // overwrite
+              ],
+              "strsm-scatter-params",
+            );
+            pass.setPipeline(transferPipeline);
+            pass.setBindGroup(
+              0,
+              createBindGroup(device, transferPipeline.getBindGroupLayout(0), [
+                Xblock,
+                BBuffer,
+                scatterParams,
+              ]),
+            );
+            dispatch(
+              pass,
+              requireWorkgroups(device, "strsm", blockLen, otherLen),
+            );
+
+            // 3) trailing update, in place: Bt[rest] -= Lt[rest, block] * Xt.
+            const rangeStart = forward ? blockEnd : 0;
+            const rangeEnd = forward ? aOrder : blockStart;
+            if (rangeStart >= rangeEnd) continue;
+            gemm(
+              at(Lt, rangeStart, blockStart),
+              Xt,
+              at(Bt, rangeStart, 0),
+              rangeEnd - rangeStart,
+              otherLen,
+              blockLen,
+              -1,
+              1,
+            );
+          }
         }
       }
     }
@@ -546,6 +668,6 @@ export async function strsm(
     // Destroy
     // The buffers this call made; GpuMatrix operands keep their own.
     if (!onGpu) destroyBuffers(ABuffer, BBuffer);
-    destroyBuffers(Xblock, AinvBuffer, paramsBuffers);
+    destroyBuffers(Xblock, Xall, AinvBuffer, paramsBuffers);
   }
 }
