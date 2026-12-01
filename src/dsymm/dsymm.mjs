@@ -178,12 +178,7 @@ export async function dsymm(
   }
 
   // Always dgemm_small — dgemm_large measured ~2x slower (see dgemm.mjs).
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const gemmPipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/batch", "dgemm_small"],
-    "main",
-  );
+  const gemmPipeline = await getPipeline(device, "dgemm_small", "main");
   const symPipeline = await getPipeline(device, "symmetrize");
   const gemmWgCount = {
     x: requireWorkgroupCount(device, Math.ceil(ng / BN_SMALL), "dsymm", "x"),

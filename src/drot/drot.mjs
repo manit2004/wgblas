@@ -59,11 +59,7 @@ export async function drot(device, n, x, incx, y, incy, c, s) {
       "y does not have enough elements for the given n and incy.",
     );
 
-  // Concatenated with f64/dekker.wgsl (DD struct), f64/utils/add.wgsl
-  // (fsub/negf/fastTwoSumProtected/ddAddProtected), and f64/utils/multiply.wgsl
-  // (ddMulProtected) — WGSL has no #include.
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const pipeline = await getPipeline(device, [...f64Deps, "drot"]);
+  const pipeline = await getPipeline(device, "drot");
 
   const { hi: cHi, lo: cLo } = splitDoubleDouble(new Float64Array([c]));
   const { hi: sHi, lo: sLo } = splitDoubleDouble(new Float64Array([s]));

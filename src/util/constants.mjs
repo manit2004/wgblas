@@ -73,11 +73,11 @@ export const BLOCK_SIZE = 64;
 export const STRSV_TILE_ROWS = 64;
 /** `RHS_PER_WG` in strsm_small.wgsl — right-hand sides solved per workgroup. */
 export const STRSM_SMALL_RHS_PER_WG = 4;
-/** `PARTIAL_LEN` in dnrm2.wgsl and reduction/scaledSumF64.wgsl — floats per workgroup partial (three DD sums + Inf/NaN flag). */
+/** `PARTIAL_LEN` in dnrm2.wesl and reduction/scaledSumF64.wesl — floats per workgroup partial (three DD sums + Inf/NaN flag). */
 export const DNRM2_PARTIAL_LEN = 7;
 
 /**
- * SPLITK_CHUNK_ROWS for the double-double kernels (dgemv_t.wgsl, dtrmv_t.wgsl). JS-only.
+ * SPLITK_CHUNK_ROWS for the double-double kernels (dgemv_t.wesl, dtrmv_t.wesl). JS-only.
  * A DD row costs far more than an f32 one (five barriers per term in the
  * protected ops), so smaller chunks pay: more workgroups to hide barrier
  * latency, against a reduce pass that's still cheap next to the main one.

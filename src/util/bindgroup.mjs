@@ -10,8 +10,7 @@
  *   `{buffer, offset, size}` to bind a sub-range — e.g. many small per-call param structs packed
  *   into one shared buffer instead of allocating a separate tiny buffer per call
  * @param {number} [startBinding=0] - binding index of `buffers[0]`; nonzero only when a shader's
- *   own bindings don't start at 0 — e.g. a module built by concatenating two `.wgsl` files where
- *   the second file's bindings continue after the first's own bindings (if any)
+ *   own bindings don't start at 0
  * @returns {GPUBindGroup}
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/createBindGroup GPUDevice.createBindGroup()}
  */

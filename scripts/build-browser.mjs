@@ -2,6 +2,7 @@ import esbuild from "esbuild";
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   rmSync,
@@ -9,19 +10,21 @@ import {
 } from "fs";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
+import { linkedShaders, noLinker } from "./shader-plugin.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist");
 const docsBundle = join(root, "docs/wgblas.browser.js");
 const distBundle = join(dist, "wgblas.browser.js");
 
-// Node built-ins pipeline.mjs and init.mjs import only on their Node path.
+// Node built-ins init.mjs imports only on its Node path. pipeline.mjs's
+// Node path imports the linker (shaders/link.mjs), which noLinker stubs:
+// every shader is linked here, at build time, by linkedShaders.
 const external = ["webgpu", "fs", "url", "path"];
 const common = {
   bundle: true,
   platform: "browser",
   external,
-  loader: { ".wgsl": "text" },
   logOverride: { "empty-import-meta": "silent" },
   minify: true,
 };
@@ -37,6 +40,7 @@ await esbuild.build({
   format: "iife",
   globalName: "wgblas",
   outfile: docsBundle,
+  plugins: [linkedShaders, noLinker],
 });
 copyFileSync(docsBundle, distBundle);
 console.log("dist/wgblas.browser.js: the whole library, as one script");
@@ -52,6 +56,7 @@ const registry = await esbuild.build({
   format: "esm",
   minify: false,
   write: false,
+  plugins: [linkedShaders],
 });
 const { routineShaders } = await import(
   "data:text/javascript;base64," +
@@ -86,11 +91,19 @@ const coreEntry = [
   `export { shaderSources } from "${REGISTRY}";`,
 ].join("\n");
 
+// A shader's file: .wesl when it has imports, .wgsl when it's plain WGSL.
+const shaderFile = (name) =>
+  existsSync(join(root, "src/shaders", `${name}.wesl`))
+    ? `${name}.wesl`
+    : `${name}.wgsl`;
+
 const routineEntry = (name) => {
   const shaders = Object.keys(routineShaders[name]);
   return [
     `import { shaderSources } from "${REGISTRY}";`,
-    ...shaders.map((s, i) => `import s${i} from "./src/shaders/${s}.wgsl";`),
+    ...shaders.map(
+      (s, i) => `import s${i} from "./src/shaders/${shaderFile(s)}";`,
+    ),
     `Object.assign(shaderSources, {`,
     ...shaders.map((s, i) => `  ${JSON.stringify(s)}: s${i},`),
     `});`,
@@ -166,7 +179,7 @@ await esbuild.build({
   external: [],
   format: "esm",
   outdir: dist,
-  plugins: [virtualEntries({ core: coreEntry }), coreModules],
+  plugins: [virtualEntries({ core: coreEntry }), coreModules, noLinker],
 });
 
 const routines = Object.keys(routineShaders);
@@ -183,6 +196,7 @@ await esbuild.build({
       Object.fromEntries(routines.map((n) => [n, routineEntry(n)])),
     ),
     fromCore,
+    linkedShaders,
   ],
 });
 

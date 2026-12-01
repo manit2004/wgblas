@@ -11,7 +11,7 @@
 
 // lo for a value whose f32 rounding is h: the residual, or 0 when h is ±Inf
 // or NaN — Inf - Inf would make lo NaN and turn the whole value into NaN
-// (the GPU side keeps the same rule: isFiniteF in shaders/f64/utils/add.wgsl).
+// (the GPU side keeps the same rule: isFiniteF in shaders/f64/utils/add.wesl).
 const loOf = (v, h) => (Number.isFinite(h) ? Math.fround(v - h) : 0);
 
 // Whether the pair (h, l) stands for v to double-double precision. Not for

@@ -1,5 +1,5 @@
 // Bundles test files into ES modules a browser can import: each test, its
-// helpers, the library's source and its shaders, @stdlib's reference BLAS,
+// helpers, the library's source and its shaders (linked), @stdlib's reference BLAS,
 // fast-check. What doesn't exist in a browser is swapped for
 // a stand-in (stand-ins/); a test file that needs Node itself — a node:fs or
 // node:child_process import — is reported as Node-only, not run.
@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkedShaders, noLinker } from "../../scripts/shader-plugin.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const STAND_INS_DIR = fileURLToPath(new URL("./stand-ins/", import.meta.url));
@@ -185,11 +186,13 @@ export async function bundleTestFiles(files, outdir) {
     splitting: true,
     format: "esm",
     platform: "browser",
-    loader: { ".wgsl": "text" },
     // @stdlib's reference BLAS looks for a native addon beside __dirname;
     // in a browser the lookup fails and it uses its JavaScript version.
     define: { __dirname: '"/"', __filename: '"/index.js"' },
-    plugins: [browserModules, nodeImports],
+    // Shaders are linked here, as the browser build links them; the linker
+    // itself (src/shaders/link.mjs) stays out — pipeline.mjs gets a stub, and
+    // a test that imports it directly reaches its node: imports: Node-only.
+    plugins: [browserModules, noLinker, linkedShaders, nodeImports],
     metafile: true,
     logLevel: "silent",
   });

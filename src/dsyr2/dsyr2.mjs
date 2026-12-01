@@ -109,12 +109,7 @@ export async function dsyr2(
   // round trip, which would also round full-precision doubles.
   if (alpha === 0) return AIsGpu ? {} : { A };
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const pipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/batch", "dsyr2"],
-    "dsyr2_main",
-  );
+  const pipeline = await getPipeline(device, "dsyr2", "dsyr2_main");
 
   const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
     new Float64Array([alpha]),

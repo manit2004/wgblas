@@ -9,7 +9,7 @@ Every routine in this library follows the same structure. Understanding it once 
 2. **Validate shapes** — each matrix's leading dimension and size (`requireMatrixStorage`, `requireSquareStorage`)
 3. **Early return: output unchanged** — reference BLAS's quick return (e.g. `alpha = 0` with `beta = 1`)
 4. **Row-major view** — a column-major operand is read as its transpose (`layoutOf`, `flipTrans`)
-5. **Compile** — the WGSL shader is compiled into a compute pipeline by name, cached per device (`getPipeline(device, "saxpy")`)
+5. **Compile** — the shader is linked (WESL: its `import`s resolved into one WGSL module) and compiled into a compute pipeline by name, cached per device (`getPipeline(device, "saxpy")`)
 6. **Upload** — inside the `try`: `operandBuffer` takes a `GpuVector`'s or `GpuMatrix`'s own buffer or uploads a host array (f64 split into hi/lo `f32` halves); scalars and sizes go into a uniform buffer via `createParamsBuffer`
 7. **Bind** — buffers are grouped into a bind group with `createBindGroup`, in `@binding` order
 8. **Dispatch** — `runComputePass` (or `runComputePasses`, one command encoder) dispatches enough workgroups to cover the work; with benchmarking on, timestamp writes bracket the pass(es)

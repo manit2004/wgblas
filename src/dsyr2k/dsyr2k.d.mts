@@ -12,7 +12,7 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * - `trans='transpose'`:    op(A) = A^T, op(B) = B^T (A, B stored k×n)
  *
  * No dedicated kernel — two passes of `dgemm`'s kernel in triangle mode
- * (`dgemm_small.wgsl`) on one command encoder, the
+ * (`dgemm_small.wesl`) on one command encoder, the
  * second accumulating with `beta=1` so C never leaves the GPU between them.
  *
  * **Range:** double-double keeps its leading part in an f32, so it has

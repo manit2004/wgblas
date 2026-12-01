@@ -1,12 +1,12 @@
 // The double-double library (src/shaders/f64/) run directly, scalar ops and
-// their four-lane batched versions (f64/utils/batch.wgsl) side by side, on
+// their four-lane batched versions (f64/utils/batch.wesl) side by side, on
 // lanes that mix finite values with Inf, NaN and overflow. The routine tests
 // only reach these ops through whole kernels; here a failure names the op
 // and the lane. Each case checks, per lane:
 //   - a non-finite result (Inf, NaN, overflow) has a 0 error term, never NaN;
 //   - a finite lane is exact (twoSum, twoProd) or double-double accurate
 //     (ddAdd, ddMul), whatever its neighbours hold.
-// The scalar path picks lanes with a runtime index through batch.wgsl's
+// The scalar path picks lanes with a runtime index through batch.wesl's
 // lane4, which D3D/FXC needs: plain v[i] turned every lane NaN there once
 // one lane held Inf or NaN.
 import { test, before, after } from "node:test";
@@ -19,17 +19,15 @@ import {
 } from "../../../src/util/buffer.mjs";
 import { extractResult } from "../../../src/util/result.mjs";
 import { getPowerPreference } from "../../helpers/device.js";
-import { moduleSource } from "../helpers.js";
-
-const LIBRARY = [
-  "f64/dekker",
-  "f64/utils/add",
-  "f64/utils/multiply",
-  "f64/utils/batch",
-];
+import { linkSource } from "../../../src/shaders/link.mjs";
 
 // One workgroup of one thread per case: threadSlot 0 throughout.
-const KERNEL = /* wgsl */ `
+const KERNEL = /* wesl */ `
+import package::f64::dekker::DD;
+import package::f64::utils::add::{twoSumProtected, ddAddProtected};
+import package::f64::utils::multiply::{twoProdBit, ddMulProtected};
+import package::f64::utils::batch::{DD4, twoSum4Protected, ddAdd4Protected, twoProdBit4, ddMul4Protected, dd4Lane};
+
 struct Case {
   aHi: vec4<f32>,
   aLo: vec4<f32>,
@@ -44,7 +42,7 @@ fn put(base: u32, op: u32, r: DD4) {
   out[base + 2u * op + 1u] = r.lo;
 }
 
-// v with lane l set to d, by vector select: like lane4 (batch.wgsl) for
+// v with lane l set to d, by vector select: like lane4 (batch.wesl) for
 // reads, a runtime-indexed write v[l] = x isn't safe next to Inf/NaN.
 fn withLane(v: DD4, l: u32, d: DD) -> DD4 {
   let at = vec4<u32>(0u, 1u, 2u, 3u) == vec4<u32>(l);
@@ -166,7 +164,7 @@ after(() => cleanup());
 
 test("f64 library ops lane by lane, finite next to Inf/NaN/overflow", async (t) => {
   const module = device.createShaderModule({
-    code: `${moduleSource(LIBRARY)}\n${KERNEL}`,
+    code: (await linkSource(KERNEL)).code,
   });
   const pipeline = await device.createComputePipelineAsync({
     layout: "auto",

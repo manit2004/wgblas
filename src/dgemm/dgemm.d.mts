@@ -8,7 +8,7 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * - `transA/transB='transpose'`:    op(A) = A^T,     op(B) = B^T
  *
  * A, B, C are row-major or column-major (see `layout`) — backed by one
- * shared-memory-tiled, register-blocked kernel, `dgemm_small.wgsl`
+ * shared-memory-tiled, register-blocked kernel, `dgemm_small.wesl`
  * (BM=BN=32), at every size: unlike `sgemm`, the 64×64 large tile measured
  * ~2x slower for double-double.
  *

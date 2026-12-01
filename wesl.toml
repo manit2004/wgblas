@@ -1,0 +1,6 @@
+# WESL (https://wesl-lang.dev): the shaders' module root, so `package::`
+# imports resolve against src/shaders — for the linker's tooling (editors,
+# wesl-link) as for src/shaders/link.mjs, which links with the same root.
+edition = "2026_pre"
+root = "./src/shaders"
+include = ["./src/shaders/**/*.w[eg]sl"]

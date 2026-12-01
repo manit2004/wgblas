@@ -1,4 +1,6 @@
-import{shaderSources as Re}from"./core.js";var ee=`// strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE \xD7
+import{shaderSources as Re}from"./core.js";var ee=`
+
+// strsv_invert_block: computes the explicit inverse of every BLOCK_SIZE \xD7
 // BLOCK_SIZE diagonal block of op(A), one workgroup per block (dispatch
 // x = numBlocks), writing each to a dense COLUMN-major scratch region of
 // Ainv (inv[r][c] at c*64 + r) \u2014 strsv_step.wgsl's matvec then reads each
@@ -25,23 +27,27 @@ import{shaderSources as Re}from"./core.js";var ee=`// strsv_invert_block: comput
 //
 // Every row of a column is written, the structural zeros as literal 0 \u2014
 // strsv_step.wgsl's and strsm's dense matvecs depend on that.
+@group(0) @binding(0) var<storage, read> A: array<f32>;
 
-@group(0) @binding(0) var<storage, read>       A: array<f32>;
 @group(0) @binding(1) var<storage, read_write> Ainv: array<f32>;
 
 struct Params {
-  n:     u32,
-  lda:   u32,
-  trans: u32,  // 0 = no-transpose, 1 = transpose
-  uplo:  u32,  // 0 = lower, 1 = upper
-  diag:  u32,  // 0 = non-unit, 1 = unit
+  n: u32,
+  lda: u32,
+  trans: u32, // 0 = no-transpose, 1 = transpose
+  uplo: u32, // 0 = lower, 1 = upper
+  diag: u32, // 0 = non-unit, 1 = unit
 }
+
 
 @group(0) @binding(2) var<uniform> params: Params;
 
 const BLOCK_SIZE: u32 = 64u;
-const SUB: u32 = 16u;          // diagonal sub-block size
+
+const SUB: u32 = 16u; // diagonal sub-block size
+
 const NUM_THREADS: u32 = 256u;
+
 var<workgroup> blk: array<f32, 4096>;
 
 // Element (r, c) of the 64\xD764 block. Column c is XOR-swizzled by the row so
@@ -65,7 +71,7 @@ fn rowRowDot(r1: u32, r2: u32, k0: u32, k1: u32) -> f32 {
   var a3 = 0.0f;
   var k = k0;
   while (k + 3u < k1) {
-    a0 += blk[at(r1, k)]      * blk[at(r2, k)];
+    a0 += blk[at(r1, k)] * blk[at(r2, k)];
     a1 += blk[at(r1, k + 1u)] * blk[at(r2, k + 1u)];
     a2 += blk[at(r1, k + 2u)] * blk[at(r2, k + 2u)];
     a3 += blk[at(r1, k + 3u)] * blk[at(r2, k + 3u)];
@@ -86,7 +92,7 @@ fn colRowDot(c: u32, r: u32, k0: u32, k1: u32) -> f32 {
   var a3 = 0.0f;
   var k = k0;
   while (k + 3u < k1) {
-    a0 += blk[at(k, c)]      * blk[at(r, k)];
+    a0 += blk[at(k, c)] * blk[at(r, k)];
     a1 += blk[at(k + 1u, c)] * blk[at(r, k + 1u)];
     a2 += blk[at(k + 2u, c)] * blk[at(r, k + 2u)];
     a3 += blk[at(k + 3u, c)] * blk[at(r, k + 3u)];
@@ -99,11 +105,7 @@ fn colRowDot(c: u32, r: u32, k0: u32, k1: u32) -> f32 {
   return (a0 + a1) + (a2 + a3);
 }
 
-@compute @workgroup_size(256)
-fn strsv_invert_block_main(
-  @builtin(workgroup_id)          wid: vec3u,
-  @builtin(local_invocation_index) tid: u32,
-) {
+@compute @workgroup_size(256) fn strsv_invert_block_main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) tid: u32) {
   let blockIndex = wid.x;
   let blockStart = blockIndex * BLOCK_SIZE;
   let blockLen = min(blockStart + BLOCK_SIZE, params.n) - blockStart;
@@ -142,7 +144,9 @@ fn strsv_invert_block_main(
       blk[at(r, c)] = select(v, select(1.0 / v, 1.0, unit), r == c);
     }
   }
-  if (tid >= blockLen && tid < BLOCK_SIZE) { blk[at(tid, tid)] = 1.0; }
+  if (tid >= blockLen && tid < BLOCK_SIZE) {
+    blk[at(tid, tid)] = 1.0;
+  }
   workgroupBarrier();
 
   // 1) Diagonal sub-blocks, one thread per column (global column gc, its
@@ -176,8 +180,7 @@ fn strsv_invert_block_main(
       let col = j * SUB + (e / SUB) % SUB;
       // g = col is inv(L)'s diagonal; past it, inv(L)[g][col] is the row
       // walk blk(col, g).
-      blk[at(col, row)] = blk[at(row, col)] * blk[at(col, col)]
-        + rowRowDot(row, col, col + 1u, i * SUB);
+      blk[at(col, row)] = blk[at(row, col)] * blk[at(col, col)] + rowRowDot(row, col, col + 1u, i * SUB);
     }
     workgroupBarrier();
 
@@ -193,8 +196,7 @@ fn strsv_invert_block_main(
         // inv(L)_ii[q][p] for p < q is blk(i\xB716+p, i\xB716+q) \u2014 a column walk;
         // p = q is the diagonal. T[p] is the row walk blk(col, i\xB716+p).
         let iq = i * SUB + q;
-        acc[n] = -(blk[at(iq, iq)] * blk[at(col, iq)]
-          + colRowDot(iq, col, i * SUB, iq));
+        acc[n] = -(blk[at(iq, iq)] * blk[at(col, iq)] + colRowDot(iq, col, i * SUB, iq));
       }
     }
     workgroupBarrier();
@@ -221,8 +223,9 @@ fn strsv_invert_block_main(
       Ainv[base + C * BLOCK_SIZE + R] = select(0.0, linv(r, c), r >= c);
     }
   }
-}
-`;var re=`// strsv_step: one block of the blocked triangular solve, in a single
+}`;var re=`
+
+// strsv_step: one block of the blocked triangular solve, in a single
 // dispatch \u2014 replaces the strsv_apply_inverse + strsv_update pair, halving
 // the number of sequential dispatches the solve is limited by.
 //
@@ -243,34 +246,42 @@ fn strsv_invert_block_main(
 // independent loads plus one barrier \u2014 with one thread per row, a thread
 // walked all 64 columns and the no-transpose update needed four staged
 // rounds, and the step's dependency chain set the pace of the whole solve.
+@group(0) @binding(0) var<storage, read> A: array<f32>;
 
-@group(0) @binding(0) var<storage, read>       A: array<f32>;
-@group(0) @binding(1) var<storage, read>       Ainv: array<f32>;
+@group(0) @binding(1) var<storage, read> Ainv: array<f32>;
+
 @group(0) @binding(2) var<storage, read_write> x: array<f32>;
+
 @group(0) @binding(3) var<storage, read_write> sol: array<f32>;
 
 struct Params {
-  incx:       u32,
-  lda:        u32,
-  trans:      u32,  // 0 = no-transpose, 1 = transpose
+  incx: u32,
+  lda: u32,
+  trans: u32, // 0 = no-transpose, 1 = transpose
   blockIndex: u32,
   blockStart: u32,
-  blockEnd:   u32,  // exclusive
-  rangeStart: u32,  // first remaining row this block updates
-  rowCount:   u32,  // number of remaining rows (0 for the last block)
-  presolved:  u32,  // 1 = block already solved into sol (strsm_small.wgsl): update only
+  blockEnd: u32, // exclusive
+  rangeStart: u32, // first remaining row this block updates
+  rowCount: u32, // number of remaining rows (0 for the last block)
+  presolved: u32, // 1 = block already solved into sol (strsm_small.wgsl): update only
 }
+
 
 @group(0) @binding(4) var<uniform> params: Params;
 
 const BLOCK_SIZE: u32 = 64u;
-const TILE_ROWS: u32 = 64u;  // remaining rows per workgroup
-const SPLIT: u32 = 4u;       // threads per row
+
+const TILE_ROWS: u32 = 64u; // remaining rows per workgroup
+
+const SPLIT: u32 = 4u; // threads per row
+
 const SPAN: u32 = BLOCK_SIZE / SPLIT; // columns per thread
 
-var<workgroup> xr: array<f32, 64>;          // this block's unsolved x
-var<workgroup> xs: array<f32, 64>;          // this block's solution
-var<workgroup> part: array<f32, 256>;       // partial sums, [quarter][row]
+var<workgroup> xr: array<f32, 64>; // this block's unsolved x
+
+var<workgroup> xs: array<f32, 64>; // this block's solution
+
+var<workgroup> part: array<f32, 256>; // partial sums, [quarter][row]
 
 // xr[c] as row r's term of Ainv \xB7 xr, or 0 at the inverse's structural zeros
 // (c > r for a lower-triangular inverse, c < r for upper): those must add
@@ -286,13 +297,8 @@ fn isZeroBits(v: f32) -> bool {
   return (bitcast<u32>(v) & 0x7fffffffu) == 0u;
 }
 
-@compute @workgroup_size(256)
-fn main(
-  @builtin(workgroup_id)           wid: vec3u,
-  @builtin(local_invocation_index) tid: u32,
-) {
+@compute @workgroup_size(256) fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) tid: u32) {
   let blockLen = params.blockEnd - params.blockStart;
-
   if (params.presolved == 1u) {
     // Few-block strsv solves each block by substitution first (in place on
     // x, packed copy in sol); only the update below is left. Uniform branch.
@@ -322,7 +328,7 @@ fn main(
     let lowerInv = params.rangeStart == params.blockEnd;
     for (var u = 0u; u < SPAN; u += 4u) {
       let c = q * SPAN + u;
-      a0 += Ainv[ainvBase + c * BLOCK_SIZE + r]        * solveTerm(r, c, lowerInv);
+      a0 += Ainv[ainvBase + c * BLOCK_SIZE + r] * solveTerm(r, c, lowerInv);
       a1 += Ainv[ainvBase + (c + 1u) * BLOCK_SIZE + r] * solveTerm(r, c + 1u, lowerInv);
       a2 += Ainv[ainvBase + (c + 2u) * BLOCK_SIZE + r] * solveTerm(r, c + 2u, lowerInv);
       a3 += Ainv[ainvBase + (c + 3u) * BLOCK_SIZE + r] * solveTerm(r, c + 3u, lowerInv);
@@ -330,17 +336,20 @@ fn main(
     part[q * BLOCK_SIZE + r] = (a0 + a1) + (a2 + a3);
     workgroupBarrier();
     if (tid < BLOCK_SIZE) {
-      let v = (part[tid] + part[BLOCK_SIZE + tid])
-        + (part[2u * BLOCK_SIZE + tid] + part[3u * BLOCK_SIZE + tid]);
+      let v = (part[tid] + part[BLOCK_SIZE + tid]) + (part[2u * BLOCK_SIZE + tid] + part[3u * BLOCK_SIZE + tid]);
       xs[tid] = v;
-      if (wid.x == 0u && tid < blockLen) { sol[params.blockStart + tid] = v; }
+      if (wid.x == 0u && tid < blockLen) {
+        sol[params.blockStart + tid] = v;
+      }
     }
     workgroupBarrier();
   }
 
   // Update this workgroup's tile of remaining rows: x[i] -= op(A)[i, block] \xB7 xs.
   // rowCount is dispatch-uniform, so the barrier below stays uniform.
-  if (params.rowCount == 0u) { return; }
+  if (params.rowCount == 0u) {
+    return;
+  }
   let lastRow = params.rowCount - 1u;
   var a0 = 0.0f;
   var a1 = 0.0f;
@@ -388,38 +397,36 @@ fn main(
   if (tid < TILE_ROWS) {
     let local = wid.x * TILE_ROWS + tid;
     if (local < params.rowCount) {
-      let acc = (part[tid] + part[TILE_ROWS + tid])
-        + (part[2u * TILE_ROWS + tid] + part[3u * TILE_ROWS + tid]);
+      let acc = (part[tid] + part[TILE_ROWS + tid]) + (part[2u * TILE_ROWS + tid] + part[3u * TILE_ROWS + tid]);
       x[(params.rangeStart + local) * params.incx] -= acc;
     }
   }
-}
-`;var te=`// scatter_strided: dst[i * inc] = src[i], i < n \u2014 the inverse of
+}`;var te=`
+
+// scatter_strided: dst[i * inc] = src[i], i < n \u2014 the inverse of
 // gather_strided.wgsl. strsv uses it to copy the contiguous solution
 // buffer back into a possibly strided x, leaving the stride gaps untouched.
+@group(0) @binding(0) var<storage, read> src: array<f32>;
 
-@group(0) @binding(0) var<storage, read>       src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
 
 struct Params {
-  n:   u32,
+  n: u32,
   inc: u32,
 }
+
 
 @group(0) @binding(2) var<uniform> params: Params;
 
 const WGS: u32 = 64u;
 
-@compute @workgroup_size(64)
-fn main(
-  @builtin(global_invocation_id) gid: vec3u,
-  @builtin(num_workgroups)       nwg: vec3u,
-) {
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(num_workgroups) nwg: vec3u) {
   for (var i = gid.x; i < params.n; i += nwg.x * WGS) {
     dst[i * params.inc] = src[i];
   }
-}
-`;var ae=`// strsm_small: the whole triangular solve in one dispatch when the order
+}`;var ae=`
+
+// strsm_small: the whole triangular solve in one dispatch when the order
 // fits one block (n <= 64) \u2014 strsv (one right-hand side) and strsm (many) \u2014
 // and each diagonal block of strsm's blocked solve (through offset views).
 // No explicit inverse: plain column-oriented substitution, backward stable
@@ -441,39 +448,46 @@ fn main(
 // A and B are addressed through strided views in the solve frame (element
 // (i, j) at off + i*rs + j*cs), so strided x, either layout, and either
 // side need no gather or scatter.
+@group(0) @binding(0) var<storage, read> A: array<f32>;
 
-@group(0) @binding(0) var<storage, read>       A: array<f32>;
 @group(0) @binding(1) var<storage, read_write> B: array<f32>;
+
 // Optional packed copy of the solution (row i of the block at i * xLd): the
 // blocked strsm's trailing update reads it, since that dispatch can't bind
 // B read-only while it writes B.
 @group(0) @binding(3) var<storage, read_write> X: array<f32>;
 
 struct Params {
-  n:        u32, // order, <= BLOCK_SIZE
-  nrhs:     u32,
-  aOff:     u32,
-  aRs:      u32,
-  aCs:      u32,
-  bOff:     u32,
-  bRs:      u32,
-  bCs:      u32,
+  n: u32, // order, <= BLOCK_SIZE
+  nrhs: u32,
+  aOff: u32,
+  aRs: u32,
+  aCs: u32,
+  bOff: u32,
+  bRs: u32,
+  bCs: u32,
   backward: u32, // 1 = effectively upper: solve on the reversed system
-  unit:     u32, // 1 = unit diagonal (not read)
-  alpha:    f32, // applied as B is read in (alpha = 0 never reaches here)
-  xLd:      u32, // 0 = no packed copy
+  unit: u32, // 1 = unit diagonal (not read)
+  alpha: f32, // applied as B is read in (alpha = 0 never reaches here)
+  xLd: u32, // 0 = no packed copy
   skipZero: u32, // 1 = reference BLAS's zero-unknown skip (strsv; see solveDiv)
 }
+
 
 @group(0) @binding(2) var<uniform> params: Params;
 
 const BLOCK_SIZE: u32 = 64u;
+
 const RHS_PER_WG: u32 = 4u;
+
 const NUM_THREADS: u32 = BLOCK_SIZE * RHS_PER_WG; // 256
+
 const CHUNK: u32 = 4u;
+
 const PACKED: u32 = BLOCK_SIZE * (BLOCK_SIZE + 1u) / 2u;
 
 var<workgroup> L: array<f32, PACKED>; // column-packed lower triangle
+
 // Published chunk values per RHS, double-buffered: a chunk's writers can't
 // pass the next barrier until every reader of the previous chunk has.
 var<workgroup> chunkVals: array<f32, 2u * RHS_PER_WG * CHUNK>;
@@ -502,15 +516,12 @@ fn isZeroBits(v: f32) -> bool {
 fn solveDiv(v: f32, d: f32) -> f32 {
   return select(v / d, 0.0, isZeroBits(v));
 }
+
 fn mulSkip(l: f32, x: f32) -> f32 {
   return select(l, 0.0, isZeroBits(x)) * x; // l zeroed where x is: 0 \xB7 0
 }
 
-@compute @workgroup_size(256)
-fn main(
-  @builtin(workgroup_id)           wid: vec3u,
-  @builtin(local_invocation_index) tid: u32,
-) {
+@compute @workgroup_size(256) fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) tid: u32) {
   let n = params.n;
 
   // Stage the lower triangle (diagonal included) of the solve-frame matrix.
@@ -519,27 +530,33 @@ fn main(
     let j = e / BLOCK_SIZE;
     if (j <= i && i < n) {
       var v = A[params.aOff + orig(i) * params.aRs + orig(j) * params.aCs];
-      if (i == j && params.unit == 1u) { v = 1.0; }
+      if (i == j && params.unit == 1u) {
+        v = 1.0;
+      }
       L[colStart(j) + i - j] = v;
     }
   }
   // Rows past n get a unit diagonal, so the last chunk's padding solves
   // cleanly (it only ever feeds other padding rows).
-  if (tid >= n && tid < BLOCK_SIZE) { L[colStart(tid)] = 1.0; }
-
+  if (tid >= n && tid < BLOCK_SIZE) {
+    L[colStart(tid)] = 1.0;
+  }
   let i = tid % BLOCK_SIZE;
   let r = tid / BLOCK_SIZE;
   let rhs = wid.x * RHS_PER_WG + r;
   let live = i < n && rhs < params.nrhs;
   let bIdx = params.bOff + orig(min(i, n - 1u)) * params.bRs + rhs * params.bCs;
   var b = 0.0f;
-  if (live) { b = params.alpha * B[bIdx]; }
+  if (live) {
+    b = params.alpha * B[bIdx];
+  }
   var xi = 0.0f;
   workgroupBarrier();
-
   for (var j = 0u; j < n; j += CHUNK) {
     let slot = ((j / CHUNK) % 2u) * RHS_PER_WG * CHUNK + r * CHUNK;
-    if (i >= j && i < j + CHUNK) { chunkVals[slot + i - j] = b; }
+    if (i >= j && i < j + CHUNK) {
+      chunkVals[slot + i - j] = b;
+    }
     workgroupBarrier();
     // The chunk's 4\xD74 forward solve, unrolled so x0..x3 stay in registers.
     let c0 = colStart(j);
@@ -575,10 +592,10 @@ fn main(
       }
     }
   }
-
   if (live) {
     B[bIdx] = xi;
-    if (params.xLd != 0u) { X[orig(i) * params.xLd + rhs] = xi; }
+    if (params.xLd != 0u) {
+      X[orig(i) * params.xLd + rhs] = xi;
+    }
   }
-}
-`;import{uploadBuffer as oe,createParamsBuffer as D,createStorageBuffer as H,stageReadback as he,destroyBuffers as v}from"./core.js";import{hasNonFinite as ve,triangleHasNonFinite as we}from"./core.js";import{createBindGroup as I}from"./core.js";import{beginTimedEncoder as ge,submit as Se}from"./core.js";import{extractResult as Le}from"./core.js";import{resolveTimestamp as _e,extractTimestamp as Be}from"./core.js";import{getPipeline as P}from"./core.js";import{GpuVector as xe}from"./core.js";import{GpuMatrix as ye}from"./core.js";import{BLOCK_SIZE as d,STRSV_TILE_ROWS as se,WGS as Ee}from"./core.js";import{requireWorkgroupCount as ie}from"./core.js";import{requireGpuDevice as Ie,requireSameDevice as je}from"./core.js";function Ce(e,i,f){let k=new ArrayBuffer(e*i),r=new DataView(k);for(let a=0;a<e;a++){let o=f(a),s=a*i;o.forEach((n,B)=>r.setUint32(s+B*4,n,!0))}return k}var ne=48,le=2;function ue(e,i,f){let k=e.createBuffer({label:f,size:i.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});return e.queue.writeBuffer(k,0,i),k}async function Oe(e,i,f,k,r,a,o,s,n,B="row-major"){let l=s instanceof xe,u=a instanceof ye,j=k==="unit";if(Ie(e),je(e,"strsv",{A:a,x:s}),i!=="lower"&&i!=="upper")throw new Error("uplo must be 'lower' or 'upper'.");if(f!=="no-transpose"&&f!=="transpose")throw new Error("trans must be 'no-transpose' or 'transpose'.");if(!j&&k!=="non-unit")throw new Error("diag must be 'unit' or 'non-unit'.");if(B!=="row-major"&&B!=="column-major")throw new Error("layout must be 'row-major' or 'column-major'.");if(!Number.isInteger(r)||!Number.isInteger(n)||!Number.isInteger(o))throw new Error("n, incx, and lda must be integers.");if(n<=0)throw new Error("incx must be positive.");if(o<r)throw new Error("lda must be >= n.");if(!u&&!(a instanceof Float32Array))throw new Error("A must be a Float32Array or GpuMatrix.");if(!l&&!(s instanceof Float32Array))throw new Error("x must be a Float32Array or GpuVector.");if(l&&!u)throw new Error("A must be a GpuMatrix when x is a GpuVector.");if(u&&!l)throw new Error("x must be a GpuVector when A is a GpuMatrix.");if(u&&l&&a._buf===s._buf)throw new Error("A and x must not reference the same GPU buffer.");if(u&&o!==a.lda)throw new Error("lda must match A.lda when A is a GpuMatrix.");if(u&&(a.rows<r||a.cols<r))throw new Error("A is too small for the given n.");if(r<0)throw new Error("n must be non-negative.");if(r===0)return l?{}:{x:s};if(!u&&a.length<(r-1)*o+r)throw new Error("A does not have enough elements for the given n and lda.");if(s.length<(r-1)*n+1)throw new Error("x does not have enough elements for the given n and incx.");let M=(u?a.layout:B)==="column-major",Z=M?i==="upper":i==="lower",w=M?f==="transpose":f==="no-transpose",z=await P(e,"strsv_invert_block"),C=await P(e,"strsv_step"),V=await P(e,"scatter_strided"),g=w===Z,x=[];for(let c=0;c<r;c+=d)x.push(c);g||x.reverse();let S=x.length,N=e.limits.minUniformBufferOffsetAlignment,ce=S>le&&!l&&(ve(s,r,n)||we(a,r,o,Z,j)),pe=S<=le||ce,F=c=>Ce(S,N,U=>{let E=U*d,t=Math.min(E+d,r),q=g?t:0,G=g?r-t:E;return[n,o,w?0:1,U,E,t,q,G,c]}),m=null,b=null,y=null,h=null,L=null,O=null,R=null,J=[];try{m=u?a._buf:oe(e,a,"strsv-A",!1),b=l?s._buf:oe(e,s,"strsv-x",!0);let{commandEncoder:c,querySet:U,passDescriptor:E}=ge(e),t=c.beginComputePass(E);if(pe){let _=await P(e,"strsm_small");h=H(e,r*4,"strsv-sol"),S>1&&(L=ue(e,F(1),"strsv-step-params"));let K=w?o:1,T=w?1:o;for(let p of x){let de=p/d,Y=Math.min(p+d,r),Q=Y-p,W=g?r-Y:p,$=D(e,[{value:Q,type:"u32"},{value:1,type:"u32"},{value:p*(K+T),type:"u32"},{value:K,type:"u32"},{value:T,type:"u32"},{value:p*n,type:"u32"},{value:n,type:"u32"},{value:0,type:"u32"},{value:g?0:1,type:"u32"},{value:j?1:0,type:"u32"},{value:1,type:"f32"},{value:W>0?1:0,type:"u32"},{value:w?0:1,type:"u32"}],"strsv-solve-params");J.push($),t.setPipeline(_),t.setBindGroup(0,I(e,_.getBindGroupLayout(0),[m,b,$,{buffer:h,offset:p*4,size:Q*4}])),t.dispatchWorkgroups(1),W!==0&&(t.setPipeline(C),t.setBindGroup(0,I(e,C.getBindGroupLayout(0),[m,m,b,h,{buffer:L,offset:de*N,size:ne}])),t.dispatchWorkgroups(ie(e,Math.ceil(W/se),"strsv")))}}else{y=H(e,S*d*d*4,"strsv-Ainv"),h=H(e,r*4,"strsv-sol"),L=ue(e,F(0),"strsv-step-params"),O=D(e,[{value:r,type:"u32"},{value:o,type:"u32"},{value:w?0:1,type:"u32"},{value:Z?0:1,type:"u32"},{value:j?1:0,type:"u32"}],"strsv-invert-params"),R=D(e,[{value:r,type:"u32"},{value:n,type:"u32"}],"strsv-scatter-params"),t.setPipeline(z),t.setBindGroup(0,I(e,z.getBindGroupLayout(0),[m,y,O])),t.dispatchWorkgroups(S),t.setPipeline(C);for(let _ of x){let K=_/d,T=Math.min(_+d,r),p=g?r-T:_;t.setBindGroup(0,I(e,C.getBindGroupLayout(0),[m,y,b,h,{buffer:L,offset:K*N,size:ne}])),t.dispatchWorkgroups(ie(e,Math.max(1,Math.ceil(p/se)),"strsv"))}t.setPipeline(V),t.setBindGroup(0,I(e,V.getBindGroupLayout(0),[h,b,R])),t.dispatchWorkgroups(Math.min(Math.ceil(r/Ee),e.limits.maxComputeWorkgroupsPerDimension))}t.end();let q=_e(e,c,U),G=l?null:he(e,c,b);Se(e,c);let A=await Be(q);if(l)return A!==void 0?{gpuTimeMs:A}:{};let X=await Le(G,Float32Array);return A!==void 0?{x:X,gpuTimeMs:A}:{x:X}}finally{!u&&m&&v(m),!l&&b&&v(b),y&&v(y),h&&v(h),L&&v(L),O&&v(O),R&&v(R),v(J)}}Object.assign(Re,{strsv_invert_block:ee,strsv_step:re,scatter_strided:te,strsm_small:ae});export{Oe as strsv};
+}`;import{uploadBuffer as oe,createParamsBuffer as D,createStorageBuffer as H,stageReadback as he,destroyBuffers as v}from"./core.js";import{hasNonFinite as ve,triangleHasNonFinite as we}from"./core.js";import{createBindGroup as I}from"./core.js";import{beginTimedEncoder as ge,submit as Se}from"./core.js";import{extractResult as Le}from"./core.js";import{resolveTimestamp as _e,extractTimestamp as Be}from"./core.js";import{getPipeline as P}from"./core.js";import{GpuVector as xe}from"./core.js";import{GpuMatrix as ye}from"./core.js";import{BLOCK_SIZE as d,STRSV_TILE_ROWS as se,WGS as Ee}from"./core.js";import{requireWorkgroupCount as ie}from"./core.js";import{requireGpuDevice as Ie,requireSameDevice as je}from"./core.js";function Ce(e,i,f){let k=new ArrayBuffer(e*i),r=new DataView(k);for(let a=0;a<e;a++){let o=f(a),s=a*i;o.forEach((n,B)=>r.setUint32(s+B*4,n,!0))}return k}var ne=48,le=2;function ue(e,i,f){let k=e.createBuffer({label:f,size:i.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});return e.queue.writeBuffer(k,0,i),k}async function Oe(e,i,f,k,r,a,o,s,n,B="row-major"){let l=s instanceof xe,u=a instanceof ye,j=k==="unit";if(Ie(e),je(e,"strsv",{A:a,x:s}),i!=="lower"&&i!=="upper")throw new Error("uplo must be 'lower' or 'upper'.");if(f!=="no-transpose"&&f!=="transpose")throw new Error("trans must be 'no-transpose' or 'transpose'.");if(!j&&k!=="non-unit")throw new Error("diag must be 'unit' or 'non-unit'.");if(B!=="row-major"&&B!=="column-major")throw new Error("layout must be 'row-major' or 'column-major'.");if(!Number.isInteger(r)||!Number.isInteger(n)||!Number.isInteger(o))throw new Error("n, incx, and lda must be integers.");if(n<=0)throw new Error("incx must be positive.");if(o<r)throw new Error("lda must be >= n.");if(!u&&!(a instanceof Float32Array))throw new Error("A must be a Float32Array or GpuMatrix.");if(!l&&!(s instanceof Float32Array))throw new Error("x must be a Float32Array or GpuVector.");if(l&&!u)throw new Error("A must be a GpuMatrix when x is a GpuVector.");if(u&&!l)throw new Error("x must be a GpuVector when A is a GpuMatrix.");if(u&&l&&a._buf===s._buf)throw new Error("A and x must not reference the same GPU buffer.");if(u&&o!==a.lda)throw new Error("lda must match A.lda when A is a GpuMatrix.");if(u&&(a.rows<r||a.cols<r))throw new Error("A is too small for the given n.");if(r<0)throw new Error("n must be non-negative.");if(r===0)return l?{}:{x:s};if(!u&&a.length<(r-1)*o+r)throw new Error("A does not have enough elements for the given n and lda.");if(s.length<(r-1)*n+1)throw new Error("x does not have enough elements for the given n and incx.");let M=(u?a.layout:B)==="column-major",Z=M?i==="upper":i==="lower",w=M?f==="transpose":f==="no-transpose",z=await P(e,"strsv_invert_block"),C=await P(e,"strsv_step"),V=await P(e,"scatter_strided"),g=w===Z,x=[];for(let c=0;c<r;c+=d)x.push(c);g||x.reverse();let S=x.length,N=e.limits.minUniformBufferOffsetAlignment,ce=S>le&&!l&&(ve(s,r,n)||we(a,r,o,Z,j)),pe=S<=le||ce,F=c=>Ce(S,N,U=>{let E=U*d,t=Math.min(E+d,r),q=g?t:0,G=g?r-t:E;return[n,o,w?0:1,U,E,t,q,G,c]}),m=null,b=null,y=null,h=null,L=null,O=null,R=null,J=[];try{m=u?a._buf:oe(e,a,"strsv-A",!1),b=l?s._buf:oe(e,s,"strsv-x",!0);let{commandEncoder:c,querySet:U,passDescriptor:E}=ge(e),t=c.beginComputePass(E);if(pe){let _=await P(e,"strsm_small");h=H(e,r*4,"strsv-sol"),S>1&&(L=ue(e,F(1),"strsv-step-params"));let K=w?o:1,T=w?1:o;for(let p of x){let de=p/d,Y=Math.min(p+d,r),Q=Y-p,W=g?r-Y:p,$=D(e,[{value:Q,type:"u32"},{value:1,type:"u32"},{value:p*(K+T),type:"u32"},{value:K,type:"u32"},{value:T,type:"u32"},{value:p*n,type:"u32"},{value:n,type:"u32"},{value:0,type:"u32"},{value:g?0:1,type:"u32"},{value:j?1:0,type:"u32"},{value:1,type:"f32"},{value:W>0?1:0,type:"u32"},{value:w?0:1,type:"u32"}],"strsv-solve-params");J.push($),t.setPipeline(_),t.setBindGroup(0,I(e,_.getBindGroupLayout(0),[m,b,$,{buffer:h,offset:p*4,size:Q*4}])),t.dispatchWorkgroups(1),W!==0&&(t.setPipeline(C),t.setBindGroup(0,I(e,C.getBindGroupLayout(0),[m,m,b,h,{buffer:L,offset:de*N,size:ne}])),t.dispatchWorkgroups(ie(e,Math.ceil(W/se),"strsv")))}}else{y=H(e,S*d*d*4,"strsv-Ainv"),h=H(e,r*4,"strsv-sol"),L=ue(e,F(0),"strsv-step-params"),O=D(e,[{value:r,type:"u32"},{value:o,type:"u32"},{value:w?0:1,type:"u32"},{value:Z?0:1,type:"u32"},{value:j?1:0,type:"u32"}],"strsv-invert-params"),R=D(e,[{value:r,type:"u32"},{value:n,type:"u32"}],"strsv-scatter-params"),t.setPipeline(z),t.setBindGroup(0,I(e,z.getBindGroupLayout(0),[m,y,O])),t.dispatchWorkgroups(S),t.setPipeline(C);for(let _ of x){let K=_/d,T=Math.min(_+d,r),p=g?r-T:_;t.setBindGroup(0,I(e,C.getBindGroupLayout(0),[m,y,b,h,{buffer:L,offset:K*N,size:ne}])),t.dispatchWorkgroups(ie(e,Math.max(1,Math.ceil(p/se)),"strsv"))}t.setPipeline(V),t.setBindGroup(0,I(e,V.getBindGroupLayout(0),[h,b,R])),t.dispatchWorkgroups(Math.min(Math.ceil(r/Ee),e.limits.maxComputeWorkgroupsPerDimension))}t.end();let q=_e(e,c,U),G=l?null:he(e,c,b);Se(e,c);let A=await Be(q);if(l)return A!==void 0?{gpuTimeMs:A}:{};let X=await Le(G,Float32Array);return A!==void 0?{x:X,gpuTimeMs:A}:{x:X}}finally{!u&&m&&v(m),!l&&b&&v(b),y&&v(y),h&&v(h),L&&v(L),O&&v(O),R&&v(R),v(J)}}Object.assign(Re,{strsv_invert_block:ee,strsv_step:re,scatter_strided:te,strsm_small:ae});export{Oe as strsv};

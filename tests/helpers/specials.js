@@ -5,7 +5,7 @@
  * Double-double error terms of an infinite value are Inf - Inf = NaN, which
  * used to turn every Infinity into NaN at the first DD op; the primitives now
  * give special values a zero error term (isFiniteF in
- * src/shaders/f64/utils/add.wgsl). These tests compare against stdlib
+ * src/shaders/f64/utils/add.wesl). These tests compare against stdlib
  * element by element: NaN where it has NaN, the same signed Infinity where
  * it has one, and close agreement on everything finite.
  * @module

@@ -5,6 +5,7 @@
  * | Script | What it does | Run by |
  * |---|---|---|
  * | `build-browser.mjs` | Builds `dist/`: the whole library as one IIFE (`window.wgblas`), and an ES module per routine carrying only its shaders | `npm run build:browser`, `npm run docs`, `prepublishOnly` |
+ * | `shader-plugin.mjs` | esbuild plugins: each shader import becomes the shader linked with WESL (`src/shaders/link.mjs`), and the linker itself stays out of browser code | `build-browser.mjs`, `tests/browser/bundle.mjs` |
  * | `gen-sitemap.mjs` | Writes `docs/sitemap.xml` and `robots.txt`; copies site-verification files into `docs/` | `npm run docs` |
  * | `copy-docs-assets.mjs` | Puts the benchmark results viewer, a plain-script build of `benchmarks/results-reader.mjs`, and the browser test page (`docs/browser-tests/`, embedded on the `tests/browser` page) into `docs/` | `npm run docs` |
  * | `roofline.mjs` | Prints each GPU's roofline from the local results, with checks for suspect rows | by hand |
@@ -47,11 +48,16 @@
  * bundle": `make test-browser-dist-<routine>` runs a routine's tests against
  * its module, in Chrome, to catch that.
  *
- * **No Node imports.** `init.mjs` (`webgpu`) and `util/pipeline.mjs` (`fs`,
- * `url`, `path`) import Node modules on paths a browser never takes. The
- * one-script bundle leaves them external; the ES modules replace them with a
- * stub that throws if ever loaded, so an app's bundler has nothing Node-only
- * to resolve.
+ * **Linked at build time.** Shaders are WESL; Node.js links them when a
+ * routine first runs. Here every shader import is linked as it's bundled
+ * (`shader-plugin.mjs`), so the bundles hold plain WGSL and neither the
+ * linker nor the shader files on disk are needed in a browser.
+ *
+ * **No Node imports.** `init.mjs` (`webgpu`) and `util/pipeline.mjs` (the
+ * linker, `shaders/link.mjs`) import Node-only code on paths a browser never
+ * takes. The linker is replaced by a stub in every build; `webgpu` is left
+ * external in the one-script bundle and stubbed in the ES modules, so an
+ * app's bundler has nothing Node-only to resolve.
  *
  * **Reproducible.** The same source builds the same bytes, so CI rebuilds
  * `dist/` and fails if the committed copy differs: run

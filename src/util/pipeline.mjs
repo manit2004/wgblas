@@ -7,11 +7,9 @@ const _pipelines = new WeakMap();
  * Returns a cached `GPUComputePipeline` for the given shader, compiling it on first use.
  * Pipelines are cached per device so reinitialization (new device) always recompiles.
  * @param {GPUDevice} device
- * @param {string|string[]} shaderName - filename without `.wgsl` extension (e.g. `"sscal"`),
- *   or an array of filenames whose source gets concatenated into one module — WGSL has no
- *   `#include`, so this is how the double-double library (`f64/dekker`, `f64/utils/add`,
- *   `f64/utils/multiply`, …) gets reused by every `d*` routine's shader without duplicating it,
- *   e.g. `["f64/dekker", "f64/utils/abs", "f64/utils/add", "dasum"]`.
+ * @param {string} shaderName - the shader's path under `src/shaders`, without extension
+ *   (e.g. `"sscal"`, `"reduction/sumF64"`). A shader that uses another file's code says so
+ *   with WESL `import`s (see `shaders/link.mjs`), so one name is the whole program.
  * @param {string} [entryPoint="main"] - which `@compute` function to run. Every module has
  *   exactly one, so this is optional: left at `"main"`, it's omitted from the pipeline
  *   descriptor and WebGPU picks the module's sole entry point, whatever it's named.
@@ -22,13 +20,12 @@ export async function getPipeline(device, shaderName, entryPoint = "main") {
     _pipelines.set(device, new Map());
   }
   const byName = _pipelines.get(device);
-  const names = Array.isArray(shaderName) ? shaderName : [shaderName];
-  const key = `${names.join("+")}::${entryPoint}`;
+  const key = `${shaderName}::${entryPoint}`;
   if (!byName.has(key)) {
     // Cache the in-flight promise (not its resolved value) so a concurrent
     // call awaits the same compile instead of starting a duplicate one;
     // drop the entry on failure so a later call can retry.
-    const pending = loadShader(device, names, entryPoint).catch((err) => {
+    const pending = loadShader(device, shaderName, entryPoint).catch((err) => {
       byName.delete(key);
       throw err;
     });
@@ -38,78 +35,57 @@ export async function getPipeline(device, shaderName, entryPoint = "main") {
 }
 
 /**
- * Loads WGSL source for `shaderName`. In the browser, reads from the inline bundle
- * (`shaders/index.mjs`'s `shaderSources`); in Node.js, reads the `.wgsl` file directly from disk.
+ * The WGSL for `shaderName`, linked. In the browser, from the bundle's registry
+ * (`shaders/index.mjs`'s `shaderSources`, linked when the bundle was built); in
+ * Node.js, linked from the files on disk (`shaders/link.mjs`), which also maps
+ * compile errors back to the WESL file and line they're in.
  * @param {string} shaderName
- * @returns {Promise<string>}
+ * @returns {Promise<{ code: string, locate?: Function }>}
  */
 async function loadCode(shaderName) {
   // Check for Node.js explicitly — `window` is undefined in Web Workers too, so it's not a reliable signal.
   if (typeof process === "undefined" || !process.versions?.node) {
     const { shaderSources } = await import("../shaders/index.mjs");
-    const src = shaderSources[shaderName];
-    if (!src)
+    const code = shaderSources[shaderName];
+    if (!code)
       throw new Error(`Shader "${shaderName}" not found in browser bundle.`);
-    return src;
-  } else {
-    const { readFileSync } = await import("fs");
-    const { fileURLToPath } = await import("url");
-    const { dirname, join } = await import("path");
-    const dir = dirname(fileURLToPath(import.meta.url));
-    return readFileSync(join(dir, `../shaders/${shaderName}.wgsl`), "utf8");
+    return { code };
   }
+  const { linkShader } = await import("../shaders/link.mjs");
+  return linkShader(shaderName);
 }
 
 /**
- * Compiles one or more WGSL shaders (concatenated, in order, into a single module) into a
- * `GPUComputePipeline`. Throws with line-level detail if compilation fails, rather than
- * surfacing a raw GPU error. Uses `layout: "auto"` so the pipeline derives its bind group
- * layout from the shader — no manual layout definition needed.
+ * Compiles a shader into a `GPUComputePipeline`. Throws with each error's file and
+ * line if compilation fails, rather than surfacing a raw GPU error. Uses `layout: "auto"`
+ * so the pipeline derives its bind group layout from the shader — no manual layout
+ * definition needed.
  * @param {GPUDevice} device
- * @param {string[]} shaderNames - filenames without `.wgsl`, concatenated in array order
- * @param {string} [entryPoint="main"] - which `@compute` function in the combined module to run
+ * @param {string} shaderName - the shader's path under `src/shaders`, without extension
+ * @param {string} [entryPoint="main"] - which `@compute` function in the module to run
  * @returns {Promise<GPUComputePipeline>}
- * @throws {Error} if the shader has compilation errors
+ * @throws {Error} if the shader doesn't link or has compilation errors
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/createShaderModule GPUDevice.createShaderModule()}
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUShaderModule/getCompilationInfo GPUShaderModule.getCompilationInfo()}
  * @see {@link https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/createComputePipeline GPUDevice.createComputePipeline()}
  */
-export async function loadShader(device, shaderNames, entryPoint = "main") {
-  const label = shaderNames.join("+");
-  const codes = await Promise.all(shaderNames.map(loadCode));
+export async function loadShader(device, shaderName, entryPoint = "main") {
+  const { code, locate } = await loadCode(shaderName);
+  const shaderModule = device.createShaderModule({ label: shaderName, code });
 
-  // Per-file line ranges within the concatenated module, so a compile error
-  // reports as "<file>.wgsl:<local line>" instead of a whole-module line
-  // number — confusing for multi-file pipelines like dasum's.
-  let offset = 0;
-  const ranges = codes.map((c, i) => {
-    const lineCount = c.split("\n").length;
-    const range = {
-      name: shaderNames[i],
-      startLine: offset + 1,
-      endLine: offset + lineCount,
-    };
-    offset += lineCount;
-    return range;
-  });
-  const locate = (lineNum) => {
-    const range =
-      lineNum &&
-      ranges.find((r) => lineNum >= r.startLine && lineNum <= r.endLine);
-    return range
-      ? `${range.name}.wgsl:${lineNum - range.startLine + 1}`
-      : `line ${lineNum}`;
-  };
-
-  const code = codes.join("\n");
-  const shaderModule = device.createShaderModule({ label, code });
-
-  const info = await shaderModule.getCompilationInfo();
   // GPUCompilationMessage: https://developer.mozilla.org/en-US/docs/Web/API/GPUCompilationMessage
-  const errors = info.messages.filter((m) => m.type === "error");
+  const info = await shaderModule.getCompilationInfo();
+  const messages = locate
+    ? locate(info)
+    : info.messages.map((m) => ({
+        type: m.type,
+        message: m.message,
+        where: `line ${m.lineNum} of the linked ${shaderName}`,
+      }));
+  const errors = messages.filter((m) => m.type === "error");
   if (errors.length > 0) {
     throw new Error(
-      `Shader "${label}" compilation failed:\n${errors.map((m) => `  ${locate(m.lineNum)}: ${m.message}`).join("\n")}`,
+      `Shader "${shaderName}" compilation failed:\n${errors.map((m) => `  ${m.where}: ${m.message}`).join("\n")}`,
     );
   }
 
@@ -122,7 +98,7 @@ export async function loadShader(device, shaderNames, entryPoint = "main") {
       ? { module: shaderModule }
       : { module: shaderModule, entryPoint };
   const pipeline = device.createComputePipeline({
-    label,
+    label: shaderName,
     layout: "auto",
     compute,
   });

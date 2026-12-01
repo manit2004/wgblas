@@ -235,6 +235,7 @@
     "src/**/*.mjs",
     "src/**/*.d.mts",
     "src/**/*.wgsl",
+    "src/**/*.wesl",
     "dist/**/*.js"
   ],
   "repository": {
@@ -254,6 +255,7 @@
     "gpu",
     "gpgpu",
     "wgsl",
+    "wesl",
     "compute-shader",
     "matrix",
     "vector",
@@ -274,7 +276,8 @@
   },
   "homepage": "https://manit2004.github.io/wgblas/",
   "dependencies": {
-    "webgpu": "^0.4.0"
+    "webgpu": "^0.4.0",
+    "wesl": "^0.7.31"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.1",

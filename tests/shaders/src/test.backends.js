@@ -15,13 +15,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  findTool,
-  naga,
-  shaderModules,
-  moduleSource,
-  lineRanges,
-} from "../helpers.js";
+import { findTool, naga, shaderModules } from "../helpers.js";
 
 const spirvVal = findTool(process.env.SPIRV_VAL, "spirv-val");
 const glslang = findTool(process.env.GLSLANG, "glslangValidator");
@@ -56,12 +50,12 @@ function run(bin, args) {
  * naga's translation of the module to `ext`, which picks the backend;
  * returns the output file's path.
  */
-function translate({ name, files }, ext, flags = []) {
+function translate({ name, source }, ext, flags = []) {
   const base = join(tmp, name.replaceAll("/", "__"));
   const out = `${base}.${ext}`;
-  writeFileSync(`${base}.wgsl`, moduleSource(files));
+  writeFileSync(`${base}.wgsl`, source);
   const r = run(naga, [...flags, `${base}.wgsl`, out]);
-  assert.ok(r.ok, `naga -> .${ext}: ${r.output}\nmodule: ${lineRanges(files)}`);
+  assert.ok(r.ok, `naga -> .${ext}, linked ${name}: ${r.output}`);
   return out;
 }
 
@@ -123,7 +117,7 @@ test(
       await t.test(mod.name, () => {
         // GLSL holds one entry point per file, named by its WGSL name.
         const entries = entryPoints(
-          moduleSource(mod.files),
+          mod.source,
           /@compute\b[^{]*?\bfn\s+(\w+)/g,
         );
         assert.ok(entries.length > 0, "no @compute entry point in the WGSL");

@@ -4,10 +4,10 @@
 // and destructive — a stale BM_LARGE dispatches too few workgroups, which
 // computes part of the matrix and returns success.
 //
-// No GPU required: this parses the .wgsl files as text.
+// No GPU required: this parses the .wgsl/.wesl files as text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -29,7 +29,12 @@ const SHADER_DIR = join(
   "../../src/shaders",
 );
 
-const source = (name) => readFileSync(join(SHADER_DIR, `${name}.wgsl`), "utf8");
+// A shader's file: .wesl if it imports, .wgsl if it's plain WGSL.
+const file = (name) =>
+  existsSync(join(SHADER_DIR, `${name}.wesl`))
+    ? `${name}.wesl`
+    : `${name}.wgsl`;
+const source = (name) => readFileSync(join(SHADER_DIR, file(name)), "utf8");
 
 /** Reads `const <name>: u32 = <n>u?;` out of a shader, or null if absent. */
 function wgslConst(src, name) {
@@ -51,12 +56,12 @@ test("gemm block tiles match their shaders", () => {
     assert.equal(
       wgslConst(src, "BM"),
       BM_SMALL,
-      `${name}.wgsl BM !== BM_SMALL`,
+      `${file(name)} BM !== BM_SMALL`,
     );
     assert.equal(
       wgslConst(src, "BN"),
       BN_SMALL,
-      `${name}.wgsl BN !== BN_SMALL`,
+      `${file(name)} BN !== BN_SMALL`,
     );
   }
   for (const name of ["sgemm_large", "dgemm_large"]) {
@@ -64,18 +69,18 @@ test("gemm block tiles match their shaders", () => {
     assert.equal(
       wgslConst(src, "BM"),
       BM_LARGE,
-      `${name}.wgsl BM !== BM_LARGE`,
+      `${file(name)} BM !== BM_LARGE`,
     );
     assert.equal(
       wgslConst(src, "BN"),
       BN_LARGE,
-      `${name}.wgsl BN !== BN_LARGE`,
+      `${file(name)} BN !== BN_LARGE`,
     );
   }
 });
 
 test("every shader declaring WGS agrees with constants.mjs", () => {
-  const shaders = readdirSync(SHADER_DIR).filter((f) => f.endsWith(".wgsl"));
+  const shaders = readdirSync(SHADER_DIR).filter((f) => /\.w[eg]sl$/.test(f));
   const checked = [];
   for (const file of shaders) {
     const value = wgslConst(
@@ -137,7 +142,7 @@ test("dnrm2 partial layout matches both of its shaders", () => {
     assert.equal(
       wgslConst(source(name), "PARTIAL_LEN"),
       DNRM2_PARTIAL_LEN,
-      `${name}.wgsl PARTIAL_LEN !== DNRM2_PARTIAL_LEN`,
+      `${file(name)} PARTIAL_LEN !== DNRM2_PARTIAL_LEN`,
     );
   }
 });
@@ -155,7 +160,7 @@ test("2D helper kernels are dispatched at their declared workgroup size", () => 
     assert.deepEqual(
       wgslWorkgroupSize(source(name)),
       [TILE_WG_2D, TILE_WG_2D],
-      `${name}.wgsl @workgroup_size !== (${TILE_WG_2D}, ${TILE_WG_2D})`,
+      `${file(name)} @workgroup_size !== (${TILE_WG_2D}, ${TILE_WG_2D})`,
     );
   }
 });

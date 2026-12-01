@@ -18,12 +18,12 @@ after(() => {
 });
 
 test("shaders compile under Dawn", async (t) => {
-  for (const { name, files } of shaderModules) {
+  for (const { name } of shaderModules) {
     await t.test(name, async () => {
       // loadShader throws on shader compile errors (with file:line); pipeline
       // validation errors don't throw, so catch them in an error scope.
       device.pushErrorScope("validation");
-      const result = await loadShader(device, files).catch((err) => err);
+      const result = await loadShader(device, name).catch((err) => err);
       const scopeError = await device.popErrorScope();
       if (result instanceof Error) throw result;
       assert.equal(scopeError, null, scopeError?.message);

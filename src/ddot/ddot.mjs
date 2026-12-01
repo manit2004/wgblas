@@ -52,20 +52,8 @@ export async function ddot(device, n, x, incx, y, incy) {
       "y does not have enough elements for the given n and incy.",
     );
 
-  // Concatenated with f64/dekker.wgsl (DD struct) and f64/utils/add.wgsl
-  // (ddAddProtected) — WGSL has no #include; entryPoint omitted since each
-  // module has only one @compute. Only the first pass multiplies, so
-  // f64/utils/multiply.wgsl is left out of the reduction's module.
-  const ddCore = ["f64/dekker", "f64/utils/add"];
-  const pipelineMain = await getPipeline(device, [
-    ...ddCore,
-    "f64/utils/multiply",
-    "ddot",
-  ]);
-  const pipelineReduce = await getPipeline(device, [
-    ...ddCore,
-    "reduction/sumF64",
-  ]);
+  const pipelineMain = await getPipeline(device, "ddot");
+  const pipelineReduce = await getPipeline(device, "reduction/sumF64");
 
   let xHiBuffer = null;
   let xLoBuffer = null;

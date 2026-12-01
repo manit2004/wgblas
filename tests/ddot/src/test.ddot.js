@@ -27,7 +27,7 @@ const NUM_RUNS = 100;
 // per-adapter value. Worst over 1200 random cases: 0.78 on the NVIDIA dGPU,
 // 2949 on the Intel iGPU, with a heavy tail (2.2-2949 run to run) — not the
 // multiply (every primitive is bit-exact on both adapters), the loss only
-// appears once composed in ddot.wgsl's loop. This threshold is not expected
+// appears once composed in ddot.wesl's loop. This threshold is not expected
 // to clear on the low-power/Intel backend.
 const THRESHOLD = 1;
 
