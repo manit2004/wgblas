@@ -10,8 +10,7 @@
  * <div data-wgblas-bench></div>
  *
  * The viewer is `assets/docs/bench.js`; the listing and reading of the results
- * is `benchmarks/results-reader.mjs`, which the docs MCP server's
- * `get_benchmarks` tool uses too. How the numbers are measured is on the
+ * is `benchmarks/results-reader.mjs`. How the numbers are measured is on the
  * `benchmarks` page; each GPU's roofline is on the `benchmarks/roofline`
  * page.
  *

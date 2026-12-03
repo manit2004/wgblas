@@ -114,16 +114,15 @@
  *
  * A thin wrapper around `mcp/docs-mcp.mjs` (published to npm as
  * `wgblas-docs-mcp`) that points it at this checkout's `docs/api.json` —
- * TypeDoc's JSON output, written by `npm run docs` — and its
- * `benchmarks/results/`, with no network access, so doc and result changes
- * are queryable before they're deployed:
+ * TypeDoc's JSON output, written by `npm run docs` — with no network
+ * access, so doc changes are queryable before they're deployed:
  *
  * ```sh
  * claude mcp add wgblas-docs -- node scripts/docs-mcp.mjs
  * ```
  *
- * It serves four tools: `search_docs`, `get_doc`, `list_modules` and
- * `get_benchmarks`. It reads `api.json` once at startup, so reconnect the
+ * It serves three tools: `search_docs`, `get_doc` and `list_modules`. It
+ * reads `api.json` once at startup, so reconnect the
  * server after `npm run docs` to pick up changes. See `mcp/README.md` for
  * the published package.
  *

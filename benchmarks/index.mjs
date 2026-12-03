@@ -33,7 +33,7 @@
  *       wgblas/<routine>/<sweep>.<routine>.json  — one JSON per sweep
  *       wgblas/roofline/                       — fma.json, bandwidth.json: the probes' roofs
  *       cuda/...                               — same layout, cuBLAS results (NVIDIA only)
- *   results-reader.mjs         — lists and reads results/, for those pages and the docs MCP server
+ *   results-reader.mjs         — lists and reads results/, for those pages and scripts/roofline.mjs
  *   bench.mk                   — the make targets below
  * ```
  *
@@ -182,10 +182,9 @@
  *
  * Nothing is generated from the results. The `benchmarks/results` and
  * `benchmarks/roofline` pages draw their charts and tables in the browser from
- * the JSON in `results/`, which `npm run docs` copies onto the site, and the
- * docs MCP server's `get_benchmarks` reads the same files from GitHub; all go
- * through `results-reader.mjs`. A result is on the site once the docs are
- * rebuilt from a `main` that has it, roofline included.
+ * the JSON in `results/`, which `npm run docs` copies onto the site, through
+ * `results-reader.mjs`. A result is on the site once the docs are rebuilt
+ * from a `main` that has it, roofline included.
  *
  * - `node scripts/roofline.mjs` prints the same roofline from the local
  *   results, with two checks the page leaves out: rows above the measured
