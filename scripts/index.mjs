@@ -23,8 +23,8 @@
  * ## `build-browser.mjs` — the browser builds
  *
  * Uses [esbuild](https://esbuild.github.io/) to build the library for
- * browsers two ways, into `dist/` (committed, and shipped in the npm
- * package), with copies for the docs site. All of it minified; `npm run size`
+ * browsers two ways, into `dist/` (not committed: `prepublishOnly` builds
+ * it for the npm package), with copies for the docs site. All of it minified; `npm run size`
  * checks the one-script bundle against a 50 KB brotli budget.
  *
  * | Output | What it is | Used by |
@@ -59,9 +59,7 @@
  * external in the one-script bundle and stubbed in the ES modules, so an
  * app's bundler has nothing Node-only to resolve.
  *
- * **Reproducible.** The same source builds the same bytes, so CI rebuilds
- * `dist/` and fails if the committed copy differs: run
- * `npm run build:browser` and commit `dist/` with any change to `src/`.
+ * **Reproducible.** The same source builds the same bytes.
  *
  * ## `gen-sitemap.mjs` — sitemap and site-verification files
  *

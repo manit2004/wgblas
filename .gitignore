@@ -15,6 +15,10 @@ kaggle.json
 # the docs site (npm run docs); built and deployed by .github/workflows/docs.yml
 docs/
 
+# the browser builds (npm run build:browser); built for the npm package by
+# prepublishOnly, and for the docs site by npm run docs
+dist/
+
 # local secrets
 .env
 
