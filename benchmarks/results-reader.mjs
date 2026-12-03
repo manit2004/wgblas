@@ -127,6 +127,31 @@ export function githubSource({
 }
 
 /**
+ * The results as the docs site ships them: `npm run docs` copies each result
+ * file beside the viewer, with the list of them. So a page reads its charts'
+ * files from the site itself, each one when a chart needs it: no GitHub API
+ * limit, and the results of the commit the docs were built from.
+ * @param {string} base - the URL of the copied results folder, ending in "/"
+ * @param {{ paths: string[], routineParams: object, fetch?: typeof fetch }} options
+ *   paths, the build's list of result files; routineParams, the build's
+ *   routine_params.json
+ * @returns {{ list: () => Promise<string[]>, read: (path: string) => Promise<any>,
+ *   url: (path: string) => string, params: () => Promise<object> }}
+ */
+export function siteSource(
+  base,
+  { paths, routineParams, fetch: fetchFn = globalThis.fetch },
+) {
+  const url = (path) => new URL(path, base).href;
+  return {
+    url,
+    params: () => Promise.resolve(routineParams),
+    list: async () => paths.filter((p) => p.endsWith(".json")),
+    read: (path) => getJson(fetchFn, url(path)),
+  };
+}
+
+/**
  * The results on local disk (Node only).
  * @param {string} dir - path to benchmarks/results
  * @param {{ params?: string }} [options] - path to routine_params.json

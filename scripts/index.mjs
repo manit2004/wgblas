@@ -79,14 +79,15 @@
  * lists and reads the results) with esbuild into a plain script,
  * `results-reader.js`, that sets `window.wgblasResultsReader`. A plain script
  * rather than the module because browsers won't load modules on a page opened
- * from disk (`file://`). It also writes `results-index.js`, the list of
- * result files as of the build: the viewer lists them with GitHub's API
- * (60 calls an hour per address) and falls back on this list when refused.
- * And `routine-params.js`, `assets/routines/routine_params.json` as of the
- * build, so the roofline's FLOP counts match the code the site ships. `runner.js` loads the viewer on the
- * `benchmarks/results` and `benchmarks/roofline` pages, which then draw their
- * charts and tables from the result JSON on GitHub. TypeDoc copies only its
- * one `customJs` file, so these need this step.
+ * from disk (`file://`). It copies every result file in `benchmarks/results`
+ * to `bench-results/` and writes `results-index.js`, the list of them; and
+ * `routine-params.js`, `assets/routines/routine_params.json` as of the
+ * build, so the roofline's FLOP counts match the code the site ships.
+ * `runner.js` loads the viewer on the `benchmarks/results` and
+ * `benchmarks/roofline` pages, which draw their charts and tables from those
+ * copies, fetching only the files a chart needs (from GitHub instead on a
+ * page opened from disk, where the browser won't fetch files beside it).
+ * TypeDoc copies only its one `customJs` file, so these need this step.
  *
  * ## `roofline.mjs` — roofline checks
  *

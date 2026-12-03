@@ -182,9 +182,10 @@
  *
  * Nothing is generated from the results. The `benchmarks/results` and
  * `benchmarks/roofline` pages draw their charts and tables in the browser from
- * the JSON in `results/` on GitHub, and the docs MCP server's `get_benchmarks`
- * reads the same files; all go through `results-reader.mjs`. A result is on
- * the site once it's on `main`, roofline included.
+ * the JSON in `results/`, which `npm run docs` copies onto the site, and the
+ * docs MCP server's `get_benchmarks` reads the same files from GitHub; all go
+ * through `results-reader.mjs`. A result is on the site once the docs are
+ * rebuilt from a `main` that has it, roofline included.
  *
  * - `node scripts/roofline.mjs` prints the same roofline from the local
  *   results, with two checks the page leaves out: rows above the measured

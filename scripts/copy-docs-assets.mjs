@@ -6,9 +6,10 @@
 //     script that sets window.wgblasResultsReader. Not the module itself:
 //     browsers won't load modules on a page opened from disk (file://),
 //     only plain scripts, as wgblas.browser.js is for the same reason.
-//   - results-index.js, every file in benchmarks/results as of this build
-//     (window.wgblasResultsIndex): the list the viewer falls back on when
-//     GitHub's API won't list the folder (60 calls an hour per address);
+//   - bench-results/, every result file in benchmarks/results as of this
+//     build, which the viewer reads from the site, one sweep (or one GPU's
+//     roofline) at a time, as a chart needs it;
+//   - results-index.js, the list of them (window.wgblasResultsIndex);
 //   - routine-params.js, assets/routines/routine_params.json
 //     (window.wgblasRoutineParams): the roofline's levels and FLOP counts, as
 //     of the code this build ships, not whatever main has since.
@@ -56,7 +57,15 @@ writeFileSync(
   join(out, "results-index.js"),
   `window.wgblasResultsIndex = ${JSON.stringify(paths)};\n`,
 );
-console.log(`${paths.length} result files -> ${join(out, "results-index.js")}`);
+const resultsOut = join(out, "bench-results");
+rmSync(resultsOut, { recursive: true, force: true });
+for (const p of paths) {
+  mkdirSync(dirname(join(resultsOut, p)), { recursive: true });
+  copyFileSync(join(root, "benchmarks/results", p), join(resultsOut, p));
+}
+console.log(
+  `${paths.length} result files -> ${resultsOut}, listed in ${join(out, "results-index.js")}`,
+);
 
 const params = readFileSync(
   join(root, "assets/routines/routine_params.json"),
