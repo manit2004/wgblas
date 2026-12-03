@@ -103,7 +103,7 @@ export async function strmv(
     : trans === "no-transpose";
 
   // Transpose path: one thread per output column (coalesced A reads), with
-  // rows split into chunks for memory parallelism — see strmv_t.wgsl.
+  // rows split into chunks for memory parallelism — see strmv_t.wesl.
   const useColumnKernel = !isNoTrans;
   const numChunks = useColumnKernel ? Math.ceil(n / SPLITK_CHUNK_ROWS) : 1;
   const pipeline = await getPipeline(

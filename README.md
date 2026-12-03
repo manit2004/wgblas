@@ -41,7 +41,7 @@ cleanup();
 
 ### Browser (standalone HTML)
 
-No bundler needed. Load the pre-built browser bundle from the CDN and use `window.wgblas` directly:
+No bundler needed. Import what the page uses from the CDN: `init.js` for setup, and one module per routine, each carrying only that routine's shaders:
 
 ```html
 <!doctype html>
@@ -49,12 +49,12 @@ No bundler needed. Load the pre-built browser bundle from the CDN and use `windo
   <head>
     <meta charset="UTF-8" />
     <title>sscal — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, sscal, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { sscal } from "https://unpkg.com/wgblas/dist/sscal.js";
 
       (async () => {
         const device = await init();

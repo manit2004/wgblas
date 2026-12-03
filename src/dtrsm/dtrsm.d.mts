@@ -13,7 +13,7 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  *
  * Blocked over 64-row diagonal blocks, all in one compute pass: each block
  * is solved by substitution in place on `B`, then `dgemm`'s kernel
- * (`dgemm_small.wgsl`) applies the trailing update to the rows (columns, for
+ * (`dgemm_small.wesl`) applies the trailing update to the rows (columns, for
  * `side='right'`) still to solve. A single block (order <= 64) is one
  * dispatch. A near-zero diagonal entry amplifies error, same as any
  * triangular solve.

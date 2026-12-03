@@ -4,6 +4,7 @@
     "src/devdocs.mjs",
     "src/index.mjs",
     "src/shaders/index.mjs",
+    "src/shaders/link.mjs",
     "src/util/*.mjs",
     "tests/index.mjs",
     "tests/browser/index.mjs",

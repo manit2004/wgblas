@@ -163,7 +163,7 @@ test("sgemm edge cases", async (t) => {
   }
 });
 
-// The large-tile kernel (sgemm_large.wgsl) only gets selected when
+// The large-tile kernel (sgemm_large.wesl) only gets selected when
 // ceil(n/64)*ceil(m/64) >= LARGE_TILE_WORKGROUP_THRESHOLD (36, see
 // constants.mjs) — every fixture above caps m/n/k at 20 and every
 // edge-cases.json entry is <=3x3, so that path has never actually run in

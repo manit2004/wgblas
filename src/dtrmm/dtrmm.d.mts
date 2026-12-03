@@ -14,7 +14,7 @@ import { GpuMatrix } from "../classes/GpuMatrix.mjs";
  * No dedicated fused kernel — a `triangularize` pass over each half of the
  * double-double pair materializes a dense copy of `op(A)` (zero-filling the
  * unstored triangle, substituting the implicit diagonal when `diag='unit'`),
- * then `dgemm`'s kernel (`dgemm_small.wgsl`) does the multiply, all on one
+ * then `dgemm`'s kernel (`dgemm_small.wesl`) does the multiply, all on one
  * command encoder.
  *
  * **Range:** double-double keeps its leading part in an f32, so it has

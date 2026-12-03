@@ -1,0 +1,3 @@
+# The browser bundles: committed, but generated (npm run build:browser) and
+# minified. Prettier also skips what .gitignore lists, which dist/ no longer is.
+dist/

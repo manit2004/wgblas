@@ -118,10 +118,9 @@ export async function dsymv(
   // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
   const scaleOnly = alpha === 0;
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   // From TILE_KERNEL_MIN_N up, two passes: tiled partial sums over the
   // stored triangle, then a reduce that applies alpha/beta — see
-  // dsymv_tile.wgsl. Below it the per-row kernel (dsymv.wgsl) wins: n
+  // dsymv_tile.wesl. Below it the per-row kernel (dsymv.wesl) wins: n
   // workgroups each with an n/64-term chain plus a tree reduction, against
   // the tile kernel's fixed ~50 protected-op barriers per tile and a second
   // pass (measured on a GTX 1650: n=128 0.0107 vs 0.013 ms; n=256 0.033 vs
@@ -130,19 +129,11 @@ export async function dsymv(
   const pipeline = scaleOnly
     ? null
     : useTiles
-      ? await getPipeline(
-          device,
-          [...f64Deps, "f64/utils/batch", "dsymv_tile"],
-          "dsymv_tile_main",
-        )
-      : await getPipeline(device, [...f64Deps, "dsymv"], "dsymv_main");
+      ? await getPipeline(device, "dsymv_tile", "dsymv_tile_main")
+      : await getPipeline(device, "dsymv", "dsymv_main");
   const reducePipeline =
     !scaleOnly && useTiles
-      ? await getPipeline(
-          device,
-          [...f64Deps, "reduce_partials_f64"],
-          "reduce_partials_f64",
-        )
+      ? await getPipeline(device, "reduce_partials_f64", "reduce_partials_f64")
       : null;
   const numBlocks = Math.ceil(n / SSYMV_TILE);
 

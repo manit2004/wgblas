@@ -1,5 +1,5 @@
 // Double-double gives ~48 mantissa bits, not f64's 53, so the working epsilon
-// for a drotm result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wgsl.
+// for a drotm result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wesl.
 // Same bound shape as srotm's own f32 forwardFactor (tests/srotm/helpers.js),
 // resolving h11/h21/h12/h22 from the flag the same way — just with
 // double-double's own epsilon.

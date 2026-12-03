@@ -161,7 +161,7 @@ test("strsv zero-dimension (regression)", async (t) => {
 });
 
 // Up to 2 blocks (strsv.mjs's SUBSTITUTION_MAX_BLOCKS), each diagonal block
-// is solved by substitution (strsm_small.wgsl, in place on x) and a
+// is solved by substitution (strsm_small.wesl, in place on x) and a
 // presolved strsv_step does only the trailing update; one block is a single
 // dispatch. Fixtures stop at n=50, so this pins the substitution cases — one
 // block at its cap (64), a ragged last 4-row chunk (37), n=1, and two blocks
@@ -219,7 +219,7 @@ test("strsv few-block substitution path (regression)", async (t) => {
 
 // Small hand-picked scenarios loaded from edge-cases-column-major.json.
 // Fixtures cap n at 50 — one 64-row block — so the multi-block path never
-// runs there: the fused per-block step (strsv_step.wgsl), its cross-
+// runs there: the fused per-block step (strsv_step.wesl), its cross-
 // workgroup handoff through `sol`, and the final copy into a strided x.
 // n=600 is 10 blocks, the last 24 rows. Off-diagonals are kept to ±1/n so
 // unit-diagonal systems stay well conditioned at this size.

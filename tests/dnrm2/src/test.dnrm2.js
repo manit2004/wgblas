@@ -112,7 +112,7 @@ test("dnrm2 zero-dimension (regression)", async () => {
 
 // Edge cases are 1-3 elements and fixtures cap n at 50, so the three-
 // accumulator path (big / medium / small DD sums at fixed power-of-two
-// scales, Inf/NaN tracked by flag — see dnrm2.wgsl) only meets its
+// scales, Inf/NaN tracked by flag — see dnrm2.wesl) only meets its
 // interesting inputs here: vectors spread over many workgroups mixing
 // magnitudes across the 2^-38 and 2^50 thresholds, strided x, and Inf/NaN
 // (worst observed forward factor ~3, inside the fixtures' cap).

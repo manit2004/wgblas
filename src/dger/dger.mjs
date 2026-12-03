@@ -112,8 +112,7 @@ export async function dger(
   // round trip, which would also round full-precision doubles.
   if (alpha === 0) return AIsGpu ? {} : { A };
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const pipeline = await getPipeline(device, [...f64Deps, "dger"], "dger_main");
+  const pipeline = await getPipeline(device, "dger", "dger_main");
 
   const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
     new Float64Array([alpha]),

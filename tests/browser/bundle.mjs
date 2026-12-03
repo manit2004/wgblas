@@ -1,5 +1,5 @@
 // Bundles test files into ES modules a browser can import: each test, its
-// helpers, the library's source and its shaders, @stdlib's reference BLAS,
+// helpers, the library's source and its shaders (linked), @stdlib's reference BLAS,
 // fast-check. What doesn't exist in a browser is swapped for
 // a stand-in (stand-ins/); a test file that needs Node itself — a node:fs or
 // node:child_process import — is reported as Node-only, not run.
@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkedShaders, noLinker } from "../../scripts/shader-plugin.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const STAND_INS_DIR = fileURLToPath(new URL("./stand-ins/", import.meta.url));
@@ -60,9 +61,53 @@ function resolveOwnPackage(specifier) {
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
+// WGBLAS_BROWSER_DIST=1 runs the tests against dist/'s ES modules (npm run
+// build:browser) instead of src/: each routine's module carries only its own
+// shaders, so one its entry left out fails that routine's tests. Everything
+// that would load the library from src/ is pointed at dist/ too, so there's
+// one copy of each class and of init's device registry. Routine tests only:
+// the init and utils tests reach into internals dist/ doesn't export.
+const DIST = process.env.WGBLAS_BROWSER_DIST === "1";
+const DIST_DIR = join(ROOT, "dist");
+const DIST_ROOT = ["init.js", "GpuVector.js", "GpuMatrix.js", "helpers.js"]
+  .map((f) => `export * from ${JSON.stringify(join(DIST_DIR, f))};`)
+  .join("\n");
+const distFor = (specifier) => {
+  if (specifier === pkg.name) return { path: "root", namespace: "wgblas-dist" };
+  const sub = specifier.slice(pkg.name.length + 1);
+  const file =
+    {
+      "classes/GpuVector": "GpuVector.js",
+      "classes/GpuMatrix": "GpuMatrix.js",
+      "classes/Complex32": "helpers.js",
+      "classes/Complex64": "helpers.js",
+      random: "helpers.js",
+    }[sub] ?? `${sub}.js`;
+  return { path: join(DIST_DIR, file) };
+};
+// A relative import of a module dist/core.js holds (init, the util layer,
+// the classes, the random generators) — test helpers import some from src/
+// directly — goes to core.js, which exports all of them. (util/index.mjs is
+// a docs page, not code; esbuild's filters are Go regexps, without lookahead,
+// so it's skipped in the callback.)
+const SRC_IMPORT =
+  /src\/(init\.mjs|classes\/\w+\.mjs|util\/\w+\.mjs|random\/random\.mjs)$/;
+
 const browserModules = {
   name: "browser-modules",
   setup(build) {
+    if (DIST) {
+      build.onResolve({ filter: SRC_IMPORT }, ({ path, importer }) =>
+        importer.startsWith(DIST_DIR) || path.endsWith("util/index.mjs")
+          ? undefined
+          : { path: join(DIST_DIR, "core.js") },
+      );
+      build.onLoad({ filter: /.*/, namespace: "wgblas-dist" }, () => ({
+        contents: DIST_ROOT,
+        resolveDir: ROOT,
+        loader: "js",
+      }));
+    }
     const standIn = new RegExp(
       `^(${Object.keys(STAND_INS).map(escape).join("|")})$`,
     );
@@ -87,6 +132,7 @@ const browserModules = {
     build.onResolve(
       { filter: new RegExp(`^${escape(pkg.name)}(/.*)?$`) },
       ({ path }) => {
+        if (DIST) return distFor(path);
         const file = resolveOwnPackage(path);
         return file ? { path: join(ROOT, file) } : undefined;
       },
@@ -140,11 +186,13 @@ export async function bundleTestFiles(files, outdir) {
     splitting: true,
     format: "esm",
     platform: "browser",
-    loader: { ".wgsl": "text" },
     // @stdlib's reference BLAS looks for a native addon beside __dirname;
     // in a browser the lookup fails and it uses its JavaScript version.
     define: { __dirname: '"/"', __filename: '"/index.js"' },
-    plugins: [browserModules, nodeImports],
+    // Shaders are linked here, as the browser build links them; the linker
+    // itself (src/shaders/link.mjs) stays out — pipeline.mjs gets a stub, and
+    // a test that imports it directly reaches its node: imports: Node-only.
+    plugins: [browserModules, noLinker, linkedShaders, nodeImports],
     metafile: true,
     logLevel: "silent",
   });

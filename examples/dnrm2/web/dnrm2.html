@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>dnrm2 — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, dnrm2, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { dnrm2 } from "https://unpkg.com/wgblas/dist/dnrm2.js";
 
       (async () => {
         const device = await init();

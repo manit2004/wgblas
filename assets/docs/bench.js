@@ -1,5 +1,6 @@
-// The docs site's benchmark viewer, drawing straight from
-// benchmarks/results/*.json on GitHub with Vega-Lite. runner.js (the site's
+// The docs site's benchmark viewer, drawing benchmarks/results/*.json with
+// Vega-Lite: the copy the docs build puts on the site (bench-results/), each
+// file fetched when a chart needs it; GitHub's, on a page opened from disk. runner.js (the site's
 // customJs) loads this from the docs root on a page with either placeholder:
 //   [data-wgblas-bench]     benchmarks/results: per routine and sweep, wgblas
 //                           against cuBLAS, with a table of wgblas as a % of
@@ -57,8 +58,8 @@
   async function loadReader() {
     if (!window.wgblasResultsReader)
       await loadScript(ROOT + "results-reader.js");
-    // The docs build's list of result files, for when GitHub's API won't list
-    // them. Optional: without it, a refused listing is an error.
+    // The docs build's list of the result files it copied to bench-results/.
+    // Optional: without it, the results come from GitHub.
     if (!window.wgblasResultsIndex)
       await loadScript(ROOT + "results-index.js").catch(function () {});
     // The roofline's levels and FLOP counts, as of this build. Optional:
@@ -701,11 +702,25 @@
       loading = (async function () {
         await Promise.all([loadReader(), loadLibs()]);
         var reader = window.wgblasResultsReader;
-        var source = reader.githubSource({
-          fallbackList: window.wgblasResultsIndex,
-          routineParams: window.wgblasRoutineParams,
-        });
-        var listed = await listResults(source);
+        // The site's own copy, unless this page was opened from disk, where
+        // the browser won't fetch files beside it: then GitHub's, listed
+        // with its API, the build's list standing in if refused.
+        var onSite =
+          /^https?:$/.test(location.protocol) &&
+          window.wgblasResultsIndex &&
+          window.wgblasRoutineParams;
+        var source = onSite
+          ? reader.siteSource(ROOT + "bench-results/", {
+              paths: window.wgblasResultsIndex,
+              routineParams: window.wgblasRoutineParams,
+            })
+          : reader.githubSource({
+              fallbackList: window.wgblasResultsIndex,
+              routineParams: window.wgblasRoutineParams,
+            });
+        var listed = onSite
+          ? { paths: await source.list(), fromFallback: false }
+          : await listResults(source);
         var cat = reader.catalog(listed.paths);
         if (!cat.size) throw new Error("no results found");
         return {
@@ -728,7 +743,7 @@
     injectStyle();
     el.classList.add("wgb");
     el.innerHTML =
-      '<p class="wgb-note">Loading the benchmark results from GitHub…</p>';
+      '<p class="wgb-note">Loading the benchmark results…</p>';
     try {
       return await loadCatalog();
     } catch (err) {

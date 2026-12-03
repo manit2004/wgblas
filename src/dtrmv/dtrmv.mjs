@@ -113,9 +113,8 @@ export async function dtrmv(
     ? trans === "transpose"
     : trans === "no-transpose";
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
   // Transpose path: one thread per output column (coalesced A reads), with
-  // rows split into chunks for parallelism — see dtrmv_t.wgsl. Below
+  // rows split into chunks for parallelism — see dtrmv_t.wesl. Below
   // COLUMN_KERNEL_MIN_N the row kernel wins: its n workgroups each run only
   // n/64 terms plus a tree reduction, where a column thread runs a serial
   // chain of up to SPLITK_CHUNK_ROWS_DD protected terms (measured on a GTX
@@ -124,16 +123,12 @@ export async function dtrmv(
   const numChunks = useColumnKernel ? Math.ceil(n / SPLITK_CHUNK_ROWS_DD) : 1;
   const pipeline = await getPipeline(
     device,
-    [...f64Deps, useColumnKernel ? "dtrmv_t" : "dtrmv"],
+    useColumnKernel ? "dtrmv_t" : "dtrmv",
     useColumnKernel ? "dtrmv_t_main" : "dtrmv_main",
   );
   const reducePipeline =
     numChunks > 1
-      ? await getPipeline(
-          device,
-          [...f64Deps, "reduce_partials_f64"],
-          "reduce_partials_f64",
-        )
+      ? await getPipeline(device, "reduce_partials_f64", "reduce_partials_f64")
       : null;
 
   let AHiBuffer = null;

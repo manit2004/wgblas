@@ -36,21 +36,11 @@ export async function idamax(device, n, x, incx) {
       "x does not have enough elements for the given n and incx.",
     );
 
-  // Concatenated f64 helpers (WGSL has no #include); ddAbs is unconditional in idamax.wgsl, so x is split as-is.
-  const f64Deps = [
-    "f64/dekker",
-    "f64/utils/abs",
-    "f64/utils/greater",
-    "f64/utils/equal",
-  ];
-  const pipelineMain = await getPipeline(
-    device,
-    [...f64Deps, "idamax"],
-    "idamax_main",
-  );
+  // ddAbs is unconditional in idamax.wesl, so x is split as-is.
+  const pipelineMain = await getPipeline(device, "idamax", "idamax_main");
   const pipelineReduce = await getPipeline(
     device,
-    [...f64Deps, "reduction/argmaxF64"],
+    "reduction/argmaxF64",
     "reduce_f64",
   );
 

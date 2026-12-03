@@ -3,16 +3,9 @@
 // docs. Serves TypeDoc's JSON output (api.json) to MCP clients (Claude Code,
 // Claude Desktop, Cursor, …) as three tools, over stdio:
 //
-//   search_docs(query, limit?)            — symbols whose path or summary matches
-//   get_doc(name)                         — full docs for a symbol path or bare name
-//   list_modules()                        — the module tree, with summaries
-//   get_benchmarks(routine, gpu?, sweep?) — one routine's benchmark tables, or
-//                                           routine "roofline" for each GPU's
-//                                           roofline table
-//
-// get_benchmarks reads the benchmark result JSON itself, with the module the
-// docs site's results page uses (results-reader.mjs): from GitHub, or from the
-// directory in WGBLAS_RESULTS_DIR (e.g. a checkout's benchmarks/results).
+//   search_docs(query, limit?) — symbols whose path or summary matches
+//   get_doc(name)              — full docs for a symbol path or bare name
+//   list_modules()             — the module tree, with summaries
 //
 // Where the docs come from, by WGBLAS_DOCS_JSON:
 //   unset         serve the copy bundled with this package right away, and
@@ -30,13 +23,6 @@ import { z } from "zod";
 const SITE_JSON = "https://manit2004.github.io/wgblas/api.json";
 const BUNDLED_JSON = new URL("./api.json", import.meta.url);
 const FETCH_TIMEOUT_MS = 120_000;
-
-// The benchmark results reader, shared with the docs site's results page:
-// bundled beside this file in the published package (see package.json's
-// prepack), or the repo's own copy when run from a checkout.
-const reader = await import("./results-reader.mjs").catch(
-  () => import("../benchmarks/results-reader.mjs"),
-);
 
 const pkg = JSON.parse(
   readFileSync(new URL("./package.json", import.meta.url), "utf8"),
@@ -250,125 +236,6 @@ const notLoaded = () =>
       "(Set WGBLAS_DOCS_JSON to a local api.json to skip the download.)",
   );
 
-// ── Benchmark results ───────────────────────────────────────────────────────
-
-const resultsSource = process.env.WGBLAS_RESULTS_DIR
-  ? reader.localSource(process.env.WGBLAS_RESULTS_DIR)
-  : reader.githubSource();
-
-// Listing the results from GitHub costs API calls (60 an hour per address), so
-// the catalog is reused for a while; the files themselves are read each time.
-const CATALOG_TTL_MS = 10 * 60_000;
-let catalogCache = null;
-function resultsCatalog() {
-  if (!catalogCache || Date.now() - catalogCache.at > CATALOG_TTL_MS) {
-    const value = resultsSource.list().then(reader.catalog);
-    catalogCache = { at: Date.now(), value };
-    value.catch(() => {
-      catalogCache = null;
-    });
-  }
-  return catalogCache.value;
-}
-
-// Earlier names for sweeps, from the generated pages this replaced.
-const SWEEP_ALIASES = { transpose: "trans", c: "cosine", s: "sine" };
-
-const fmt = (v, digits) => (typeof v === "number" ? v.toFixed(digits) : "—");
-
-// One sweep as markdown tables, one per configuration: per library its time
-// and rates, then wgblas as a % of cuBLAS (GB/s over GB/s; above 100% is
-// faster).
-function sweepMarkdown({ info, configs }) {
-  const hasCuda = configs.some((c) => c.rows.some((row) => row.cuda));
-  const metrics = [
-    "compute_ms",
-    ...info.metrics.filter((m) => m !== "compute_ms"),
-  ].filter((m) => info.metrics.includes(m));
-  const backends = hasCuda ? ["wgblas", "cuda"] : ["wgblas"];
-  const header = [
-    info.x,
-    ...info.otherKeys,
-    ...backends.flatMap((b) =>
-      metrics.map((m) => `${reader.BACKENDS[b]} ${reader.METRICS[m].label}`),
-    ),
-    ...(hasCuda ? ["% of cuBLAS"] : []),
-  ];
-  const table = (rows) =>
-    [
-      `| ${header.join(" | ")} |`,
-      `|${header.map(() => "---").join("|")}|`,
-      ...rows.map((row) => {
-        const cells = [
-          row.x,
-          ...info.otherKeys.map((k) => row.other[k] ?? "—"),
-          ...backends.flatMap((b) =>
-            metrics.map((m) => fmt(row[b]?.[m], reader.METRICS[m].digits)),
-          ),
-          ...(hasCuda
-            ? [row.pct === null ? "—" : `${row.pct.toFixed(1)}%`]
-            : []),
-        ];
-        return `| ${cells.join(" | ")} |`;
-      }),
-    ].join("\n");
-  return configs
-    .map((c) =>
-      configs.length > 1 ? `### ${c.label}\n\n${table(c.rows)}` : table(c.rows),
-    )
-    .join("\n\n");
-}
-
-async function routineMarkdown(sweeps, sweep) {
-  const names = [...sweeps.keys()].filter((n) => n !== "base");
-  if (!sweep) {
-    const base = sweeps.get("base");
-    return [
-      base
-        ? `## Base run\n\n${sweepMarkdown(await reader.readSweep(resultsSource, base))}`
-        : "No base run.",
-      names.length
-        ? `Sweeps: ${names.join(", ")} — pass sweep to get one.`
-        : "No parameter sweeps.",
-    ];
-  }
-  let key = sweep
-    .toLowerCase()
-    .trim()
-    .replace(/ sweep$/, "");
-  key = SWEEP_ALIASES[key] ?? key;
-  const name = names.find((n) => n.toLowerCase() === key);
-  if (!name)
-    return [`No ${sweep} sweep. Sweeps: ${names.join(", ") || "none"}.`];
-  return [
-    `## ${name} sweep\n\n${sweepMarkdown(await reader.readSweep(resultsSource, sweeps.get(name)))}`,
-  ];
-}
-
-function rooflineMarkdown(roof) {
-  const lines = [
-    `Memory roof ${roof.peak_GBs.toFixed(1)} GB/s, compute roof ${roof.peak_GFLOPs.toFixed(0)} GFLOP/s ` +
-      `(${roof.roof_source}); ridge point ${roof.ridge_FLOP_per_byte.toFixed(2)} FLOP/byte. A routine left of ` +
-      "the ridge can only be memory-bound. Each row is the routine's largest size in its base run; intensity " +
-      "assumes perfect caching (exact for Level 1 and 2, an upper bound for tiled Level 3).",
-    "",
-    "| routine | level | size | FLOP/byte | GFLOP/s | GB/s | % of roof | bound |",
-    "|---|---|---|---|---|---|---|---|",
-    ...roof.routines.map(
-      (r) =>
-        `| ${r.routine}${r.flops_measured ? "" : " *"} | ${r.level} | ${r.size} | ` +
-        `${r.arithmetic_intensity.toFixed(3)} | ${r.compute_GFLOPs.toFixed(1)} | ` +
-        `${r.compute_GBs.toFixed(1)} | ${r.pct_of_roof.toFixed(0)}% | ${r.bound} |`,
-    ),
-  ];
-  if (roof.routines.some((r) => !r.flops_measured))
-    lines.push(
-      "",
-      "\\* FLOP count from assets/routines/routine_params.json: these benchmarks record bytes only.",
-    );
-  return lines.join("\n");
-}
-
 const server = new McpServer({ name: "wgblas-docs", version: pkg.version });
 
 server.registerTool(
@@ -458,7 +325,7 @@ server.registerTool(
   {
     description:
       "List the modules of the wgblas docs with their summaries and member counts " +
-      "('docs' is the public API). Benchmark results aren't modules: read them with get_benchmarks.",
+      "('docs' is the public API).",
     inputSchema: {},
   },
   async () => {
@@ -473,86 +340,6 @@ server.registerTool(
       );
     }
     return reply(lines.join("\n"));
-  },
-);
-
-server.registerTool(
-  "get_benchmarks",
-  {
-    description:
-      "Benchmark results for one wgblas routine: wgblas vs cuBLAS time (ms), throughput (GB/s, and GFLOP/s " +
-      "where recorded) and wgblas as a % of cuBLAS, per problem size, on each GPU with results, read from the " +
-      "result JSON committed to the wgblas repo. Without sweep, returns the base-run table per GPU and names " +
-      "the parameter sweeps available; with sweep, returns that sweep's tables instead, one per configuration. " +
-      "routine 'roofline' returns each GPU's roofline instead: its memory and compute roofs, ridge point, and " +
-      "every routine's arithmetic intensity, achieved GFLOP/s and GB/s, and % of roof.",
-    inputSchema: {
-      routine: z
-        .string()
-        .min(1)
-        .describe(
-          "Routine name, e.g. 'sgemm' or 'dtrsv', or 'roofline' for the roofline table",
-        ),
-      gpu: z
-        .string()
-        .optional()
-        .describe(
-          "Only GPUs whose name contains this, case-insensitive, e.g. '1650' or 'intel' (default: every GPU)",
-        ),
-      sweep: z
-        .string()
-        .optional()
-        .describe(
-          "A parameter sweep to return instead of the default table, e.g. 'alpha', 'transpose', 'ldb'",
-        ),
-    },
-  },
-  async ({ routine, gpu, sweep }) => {
-    let cat;
-    try {
-      cat = await resultsCatalog();
-    } catch (err) {
-      // GitHub's API allows 60 unauthenticated calls an hour per address.
-      const limited = /HTTP (403|429)/.test(err.message)
-        ? " GitHub's API limit for this address was reached; it resets within the hour. " +
-          "Set WGBLAS_RESULTS_DIR to a checkout's benchmarks/results to read them from disk instead."
-        : "";
-      return reply(
-        `Couldn't list the benchmark results (${err.message}).${limited} They're on GitHub in ` +
-          "https://github.com/manit2004/wgblas/tree/main/benchmarks/results.",
-      );
-    }
-    const r = routine.toLowerCase();
-    const roofline = r === "roofline";
-    const all = [...cat].filter(([, g]) =>
-      roofline ? reader.hasRoofline(g) : g.routines.has(r),
-    );
-    if (!all.length)
-      return reply(
-        `No benchmark results for "${routine}". Try search_docs to find the routine's name.`,
-      );
-    const want = gpu?.toLowerCase().trim().replace(/\s+/g, "-");
-    const gpus = want ? all.filter(([slug]) => slug.includes(want)) : all;
-    if (!gpus.length)
-      return reply(
-        `No GPU matching "${gpu}" has ${routine} results. GPUs with results: ${all.map(([slug]) => slug).join(", ")}.`,
-      );
-    const out = await Promise.all(
-      gpus.map(async ([slug, g]) => {
-        const head = `# ${r} on ${g.name} (${slug})`;
-        try {
-          if (roofline)
-            return `${head}\n\n${rooflineMarkdown(await reader.readRoofline(resultsSource, g))}`;
-          return [
-            head,
-            ...(await routineMarkdown(g.routines.get(r), sweep)),
-          ].join("\n\n");
-        } catch (err) {
-          return `${head}\n\nCouldn't read the results (${err.message}).`;
-        }
-      }),
-    );
-    return reply(out.join("\n\n---\n\n"));
   },
 );
 

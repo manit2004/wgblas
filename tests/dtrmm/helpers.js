@@ -12,7 +12,7 @@ function matElem(M, ld, layout, row, col) {
 }
 
 // op(A)[row,col], zero outside the stored+substituted region — mirrors
-// triangularize.wgsl's own logic, not a mirror-read like ssymm's symElem.
+// triangularize.wesl's own logic, not a mirror-read like ssymm's symElem.
 function triElem(A, lda, layout, uplo, transA, diag, row, col) {
   if (row === col)
     return diag === "unit" ? 1 : matElem(A, lda, layout, row, row);

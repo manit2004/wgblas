@@ -17,7 +17,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // cscal: x := alpha * x, complex. alpha is a Complex32; x is a Complex32Array
 // or a Complex32Array-backed GpuVector, interleaved [re0, im0, re1, im1, ...]
-// to match cscal.wgsl's single buffer.
+// to match cscal.wesl's single buffer.
 export async function cscal(device, n, alpha, x, incx) {
   const xIsGpu = x instanceof GpuVector;
 

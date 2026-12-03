@@ -9,13 +9,6 @@ import { WGS } from "./constants.mjs";
 // reference BLAS does. It's the reduce pass the split-K kernels already end
 // with, run over no partials: their sum is 0 and alpha = 0 drops it exactly.
 
-const F64_REDUCE = [
-  "f64/dekker",
-  "f64/utils/add",
-  "f64/utils/multiply",
-  "reduce_partials_f64",
-];
-
 function workgroupsFor(device, n) {
   return Math.min(
     Math.ceil(n / WGS),
@@ -86,7 +79,11 @@ export async function betaScalePassF64(
   betaLo,
   label,
 ) {
-  const pipeline = await getPipeline(device, F64_REDUCE, "reduce_partials_f64");
+  const pipeline = await getPipeline(
+    device,
+    "reduce_partials_f64",
+    "reduce_partials_f64",
+  );
   const unread = createStorageBuffer(device, 16, `${label}-unread`);
   const params = createParamsBuffer(
     device,

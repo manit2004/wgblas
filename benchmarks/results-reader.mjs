@@ -1,13 +1,12 @@
 /**
- * Reads the benchmark results in `benchmarks/results/` — the one source the
- * docs site's results page (`assets/docs/bench.js`) and the docs MCP server's
- * `get_benchmarks` (`mcp/docs-mcp.mjs`) both draw from. Nothing is generated
- * from the results any more; both read the JSON as it is.
+ * Reads the benchmark results in `benchmarks/results/`, for the docs site's
+ * results and roofline pages (`assets/docs/bench.js`) and
+ * `scripts/roofline.mjs`. Nothing is generated from the results any more;
+ * they read the JSON as it is.
  *
  * Runs in browsers and Node: no imports at the top level. The docs build
  * bundles it onto the docs root as a plain script, `results-reader.js`
- * (`window.wgblasResultsReader`; see `scripts/copy-docs-assets.mjs`), and the
- * MCP package ships it as is (see `mcp/package.json`'s prepack).
+ * (`window.wgblasResultsReader`; see `scripts/copy-docs-assets.mjs`).
  *
  * ## Layout it understands
  *
@@ -124,6 +123,31 @@ export function githubSource({
     read: (path) => getJson(fetchFn, url(path)),
   };
   return source;
+}
+
+/**
+ * The results as the docs site ships them: `npm run docs` copies each result
+ * file beside the viewer, with the list of them. So a page reads its charts'
+ * files from the site itself, each one when a chart needs it: no GitHub API
+ * limit, and the results of the commit the docs were built from.
+ * @param {string} base - the URL of the copied results folder, ending in "/"
+ * @param {{ paths: string[], routineParams: object, fetch?: typeof fetch }} options
+ *   paths, the build's list of result files; routineParams, the build's
+ *   routine_params.json
+ * @returns {{ list: () => Promise<string[]>, read: (path: string) => Promise<any>,
+ *   url: (path: string) => string, params: () => Promise<object> }}
+ */
+export function siteSource(
+  base,
+  { paths, routineParams, fetch: fetchFn = globalThis.fetch },
+) {
+  const url = (path) => new URL(path, base).href;
+  return {
+    url,
+    params: () => Promise.resolve(routineParams),
+    list: async () => paths.filter((p) => p.endsWith(".json")),
+    read: (path) => getJson(fetchFn, url(path)),
+  };
 }
 
 /**

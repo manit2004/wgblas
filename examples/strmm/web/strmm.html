@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>strmm — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, strmm, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { strmm } from "https://unpkg.com/wgblas/dist/strmm.js";
 
       (async () => {
         const device = await init();

@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>dasum — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, dasum, cleanup } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { dasum } from "https://unpkg.com/wgblas/dist/dasum.js";
 
       (async () => {
         const device = await init();

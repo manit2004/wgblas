@@ -22,10 +22,10 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 // (Dekker) f64 emulation of strsv — A, Ainv, and x are each split into an
 // f32 (hi, lo) pair; WGSL has no f64 type. Same structure as strsv: up to
 // SUBSTITUTION_MAX_BLOCKS blocks, each block solved by substitution in place
-// on x (dtrsv_small.wgsl), then an update-only dtrsv_step — one block is a
+// on x (dtrsv_small.wesl), then an update-only dtrsv_step — one block is a
 // single dispatch. More blocks: every block's inverse up front (one parallel
 // dtrsv_small dispatch in invert mode), then one fused solve-and-update
-// dispatch per block (dtrsv_step.wgsl), then a copy of the solution into x.
+// dispatch per block (dtrsv_step.wesl), then a copy of the solution into x.
 
 // One shared buffer holds all blocks' params (offset blockIndex*stride) instead of one buffer per block — avoids the O(numBlocks) createBuffer/writeBuffer calls that dominated CPU time.
 function packBlockParams(numBlocks, stride, fieldsPerBlock) {
@@ -122,20 +122,14 @@ export async function dtrsv(
     ? trans === "transpose"
     : trans === "no-transpose";
 
-  const f64Deps = [
-    "f64/dekker",
-    "f64/utils/add",
-    "f64/utils/multiply",
-    "f64/utils/divide",
-  ];
   const smallPipeline = await getPipeline(
     device,
-    [...f64Deps, "dtrsv_small"],
+    "dtrsv_small",
     "dtrsv_small_main",
   );
   const stepPipeline = await getPipeline(
     device,
-    [...f64Deps, "f64/utils/batch", "dtrsv_step"],
+    "dtrsv_step",
     "dtrsv_step_main",
   );
 
@@ -221,7 +215,7 @@ export async function dtrsv(
     }
     // Contiguous solution: the substitution path's packed copy for the
     // presolved update, or the inverse path's, written block by block and
-    // copied into x at the end — see dtrsv_step.wgsl for why it can't go
+    // copied into x at the end — see dtrsv_step.wesl for why it can't go
     // straight into x.
     solHiBuffer = createStorageBuffer(device, n * 4, "dtrsv-solHi");
     solLoBuffer = createStorageBuffer(device, n * 4, "dtrsv-solLo");
@@ -253,7 +247,7 @@ export async function dtrsv(
 
     if (useSubstitution) {
       // Few blocks: solve each diagonal block by substitution, in place on x
-      // (dtrsv_small.wgsl, which also leaves a packed copy in sol), then a
+      // (dtrsv_small.wesl, which also leaves a packed copy in sol), then a
       // presolved dtrsv_step does just the trailing update. No inverse, no
       // final scatter; one block is a single dispatch.
       if (numBlocks > 1) {
@@ -322,7 +316,7 @@ export async function dtrsv(
     } else {
       // One BLOCK_SIZE x BLOCK_SIZE dense region per block (column-major),
       // even though only a triangular half is ever nonzero — see
-      // dtrsv_small.wgsl's invert mode.
+      // dtrsv_small.wesl's invert mode.
       AinvHiBuffer = createStorageBuffer(
         device,
         numBlocks * BLOCK_SIZE * BLOCK_SIZE * 4,

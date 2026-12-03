@@ -1,5 +1,5 @@
 // Double-double gives ~48 mantissa bits, not f64's 53, so the working epsilon
-// for a dcopy result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wgsl.
+// for a dcopy result is 2^-48 rather than 2^-52 — see shaders/f64/dekker.wesl.
 // Unlike dscal/daxpy/ddot, dcopy performs no arithmetic at all: the entire
 // gap between gpu and ref is the double-double representable-precision loss
 // from splitDoubleDouble/mergeDoubleDouble at the JS boundary (see

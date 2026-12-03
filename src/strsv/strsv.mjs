@@ -17,7 +17,7 @@ import { BLOCK_SIZE, STRSV_TILE_ROWS, WGS } from "../util/constants.mjs";
 import { requireWorkgroupCount } from "../util/workgroup.mjs";
 import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
-// Blocked triangular solve over 64-row diagonal blocks. Up to SUBSTITUTION_MAX_BLOCKS blocks: each block solved by substitution in place on x (strsm_small.wgsl), then an update-only strsv_step — one block is a single dispatch. More blocks: explicit block inversion instead (one parallel invert pre-pass), then one fused solve-and-update dispatch per block (strsv_step.wgsl), then a copy of the solution into x.
+// Blocked triangular solve over 64-row diagonal blocks. Up to SUBSTITUTION_MAX_BLOCKS blocks: each block solved by substitution in place on x (strsm_small.wesl), then an update-only strsv_step — one block is a single dispatch. More blocks: explicit block inversion instead (one parallel invert pre-pass), then one fused solve-and-update dispatch per block (strsv_step.wesl), then a copy of the solution into x.
 
 // One shared buffer holds all blocks' params (offset blockIndex*stride) instead of one buffer per block — avoids the O(numBlocks) createBuffer/writeBuffer calls that dominated CPU time.
 function packBlockParams(numBlocks, stride, fieldsPerBlock) {
@@ -183,7 +183,7 @@ export async function strsv(
 
     if (useSubstitution) {
       // Few blocks: solve each diagonal block by substitution, in place on x
-      // (strsm_small.wgsl, which also leaves a packed copy in sol), then a
+      // (strsm_small.wesl, which also leaves a packed copy in sol), then a
       // presolved strsv_step does just the trailing update. No inverse, no
       // final scatter; one block is a single dispatch.
       const smallPipeline = await getPipeline(device, "strsm_small");
@@ -261,14 +261,14 @@ export async function strsv(
       }
     } else {
       // One BLOCK_SIZE x BLOCK_SIZE dense region per block (row-major), even
-      // though only a triangular half is ever nonzero — see strsv_invert_block.wgsl.
+      // though only a triangular half is ever nonzero — see strsv_invert_block.wesl.
       AinvBuffer = createStorageBuffer(
         device,
         numBlocks * BLOCK_SIZE * BLOCK_SIZE * 4,
         "strsv-Ainv",
       );
       // Contiguous solution, written block by block and copied into x at the
-      // end — see strsv_step.wgsl for why it can't go straight into x.
+      // end — see strsv_step.wesl for why it can't go straight into x.
       solBuffer = createStorageBuffer(device, n * 4, "strsv-sol");
 
       stepParamsBuffer = createSharedParamsBuffer(

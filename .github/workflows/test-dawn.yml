@@ -36,7 +36,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     # Dawn gets a Metal adapter here (Apple's paravirtual GPU) and compiles
-    # under relaxed math, the case f64/utils/add.wgsl's hide() exists for.
+    # under relaxed math, the case f64/utils/add.wesl's hide() exists for.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -28,7 +28,10 @@ function triElem(A, lda, layout, uplo, transA, diag, row, col) {
     : matElem(A, lda, layout, col, row);
 }
 
-export function backwardResidualFactor(gpu, ref, a) {
+// `sample` restricts the check to some rows and/or columns of the residual
+// (every element is independent of the others): an exact check of a sample,
+// for sizes where the full m·n·order loop is too slow in JavaScript.
+export function backwardResidualFactor(gpu, ref, a, sample = {}) {
   const {
     side,
     uplo,
@@ -47,8 +50,9 @@ export function backwardResidualFactor(gpu, ref, a) {
   const X = gpu.B;
 
   let maxFactor = 0;
-  for (let i = 0; i < m; i++) {
-    for (let j = 0; j < n; j++) {
+  const all = (len) => Array.from({ length: len }, (_, k) => k);
+  for (const i of sample.rows ?? all(m)) {
+    for (const j of sample.cols ?? all(n)) {
       let acc = 0;
       let dotBound = 0;
       for (let k = 0; k < aOrder; k++) {

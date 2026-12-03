@@ -20,7 +20,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 
 // dsymm: C := alpha*A*B + beta*C (side='left') or alpha*B*A + beta*C
 // (side='right'), A symmetric — double-double f64 emulation of ssymm. No
-// dedicated shader: symmetrize.wgsl expands A's stored triangle into a dense
+// dedicated shader: symmetrize.wesl expands A's stored triangle into a dense
 // copy (run once on the Hi half and once on the Lo half — it only moves
 // values, so the copy is exact), then dgemm_small, all on one encoder.
 export async function dsymm(
@@ -178,12 +178,7 @@ export async function dsymm(
   }
 
   // Always dgemm_small — dgemm_large measured ~2x slower (see dgemm.mjs).
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const gemmPipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/batch", "dgemm_small"],
-    "main",
-  );
+  const gemmPipeline = await getPipeline(device, "dgemm_small", "main");
   const symPipeline = await getPipeline(device, "symmetrize");
   const gemmWgCount = {
     x: requireWorkgroupCount(device, Math.ceil(ng / BN_SMALL), "dsymm", "x"),

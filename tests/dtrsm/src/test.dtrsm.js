@@ -231,7 +231,7 @@ function solveCase({ N, OTHER, pad, layout, side, uplo, transA, diag, seed }) {
 }
 
 // aOrder <= 64 runs the single-dispatch substitution kernel
-// (dtrsm_small.wgsl): four right-hand sides per workgroup, a reversed system
+// (dtrsm_small.wesl): four right-hand sides per workgroup, a reversed system
 // for the effectively-upper cases. Orders 64 (the cap), 37 and 1, with
 // otherLen 70 and 7 — not multiples of 4, so the last workgroup is partly
 // empty — every side, uplo, trans and layout, padded ldb, alpha=1.5 applied

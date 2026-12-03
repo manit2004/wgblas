@@ -42,7 +42,7 @@ export async function snrm2(device, n, x, incx) {
 
   try {
     xBuffer = xIsGpu ? x._buf : uploadBuffer(device, x, "snrm2-x", false);
-    // 2*WGS partial (big, medium, small) triples — see snrm2.wgsl.
+    // 2*WGS partial (big, medium, small) triples — see snrm2.wesl.
     partialsBuffer = createStorageBuffer(
       device,
       2 * WGS * 3 * 4,
@@ -87,7 +87,7 @@ export async function snrm2(device, n, x, incx) {
       resultPromise,
     ]);
 
-    // reduction/scaledSum.wgsl already combines the three sums into the
+    // reduction/scaledSum.wesl already combines the three sums into the
     // norm on the GPU — there's no separate sqrt step here.
     const nrm2 = resultArr[0];
 

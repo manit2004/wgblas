@@ -128,26 +128,16 @@ export async function dgemv(
   // alpha = 0: y := beta·y, one pass that never reads A or x (see scale).
   const scaleOnly = alpha === 0;
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const batchDeps = ["f64/utils/batch"]; // four-lane ops, both kernels
   const shaderName = isNoTrans ? "dgemv_n" : "dgemv_t";
   const entryPoint = isNoTrans ? "dgemv_n_main" : "dgemv_t_main";
   const pipeline = scaleOnly
     ? null
-    : await getPipeline(
-        device,
-        [...f64Deps, ...batchDeps, shaderName],
-        entryPoint,
-      );
-  // Transpose: rows split into chunks for parallelism (dgemv_t.wgsl).
+    : await getPipeline(device, shaderName, entryPoint);
+  // Transpose: rows split into chunks for parallelism (dgemv_t.wesl).
   const numChunks = isNoTrans ? 1 : Math.ceil(m / SPLITK_CHUNK_ROWS_DD);
   const reducePipeline =
     !scaleOnly && numChunks > 1
-      ? await getPipeline(
-          device,
-          [...f64Deps, "reduce_partials_f64"],
-          "reduce_partials_f64",
-        )
+      ? await getPipeline(device, "reduce_partials_f64", "reduce_partials_f64")
       : null;
 
   const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
@@ -223,7 +213,7 @@ export async function dgemv(
       passes = [scale.pass];
     } else if (isNoTrans) {
       paramsBuffer = createParamsBuffer(device, commonParams, "dgemv-params");
-      // One workgroup per row — dgemv_n.wgsl is a grid-stride loop, so
+      // One workgroup per row — dgemv_n.wesl is a grid-stride loop, so
       // clamping here only costs parallelism.
       passes = [
         {
@@ -278,7 +268,7 @@ export async function dgemv(
         ],
         "dgemv-t-params",
       );
-      // One thread per output column, no grid-stride fallback — dgemv_t.wgsl
+      // One thread per output column, no grid-stride fallback — dgemv_t.wesl
       // masks (not skips) out-of-range columns, so an over-limit dispatch
       // must be refused, not truncated.
       passes = [

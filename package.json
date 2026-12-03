@@ -1,6 +1,6 @@
 {
   "name": "wgblas",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "BLAS on WebGPU",
   "type": "module",
   "main": "index.mjs",
@@ -11,6 +11,7 @@
       "import": "./index.mjs"
     },
     "./browser": "./dist/wgblas.browser.js",
+    "./browser/*": "./dist/*.js",
     "./classes/GpuVector": {
       "types": "./src/classes/GpuVector.d.mts",
       "import": "./src/classes/GpuVector.mjs"
@@ -233,8 +234,8 @@
     "index.d.mts",
     "src/**/*.mjs",
     "src/**/*.d.mts",
-    "src/**/*.wgsl",
-    "dist/wgblas.browser.js"
+    "src/**/*.wesl",
+    "dist/**/*.js"
   ],
   "repository": {
     "type": "git",
@@ -253,6 +254,7 @@
     "gpu",
     "gpgpu",
     "wgsl",
+    "wesl",
     "compute-shader",
     "matrix",
     "vector",
@@ -273,7 +275,8 @@
   },
   "homepage": "https://manit2004.github.io/wgblas/",
   "dependencies": {
-    "webgpu": "^0.4.0"
+    "webgpu": "^0.4.0",
+    "wesl": "^0.7.31"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.1",
@@ -353,7 +356,7 @@
   "lint-staged": {
     "*.{js,mjs,cjs}": [
       "prettier --write",
-      "eslint"
+      "eslint --no-warn-ignored"
     ]
   },
   "size-limit": [

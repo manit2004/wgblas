@@ -9,10 +9,12 @@
  *
  * <div data-wgblas-roofline></div>
  *
- * Computed in your browser from each GPU's results on GitHub: the probes'
- * `fma.json` and `bandwidth.json` for the roofs, each routine's base run, and
- * the FLOP counts in `assets/routines/routine_params.json` for routines whose
- * benchmarks record bytes only. Nothing is stored or generated. The method is
+ * Computed in your browser from the GPU's results, which ship with these
+ * docs: the probes' `fma.json` and `bandwidth.json` for the roofs, each
+ * routine's base run, and the FLOP counts in
+ * `assets/routines/routine_params.json` for routines whose benchmarks record
+ * bytes only; only the GPU shown is loaded. Nothing is generated ahead of
+ * time. The method is
  * in the `benchmarks` page's Roofline section; the per-routine results are on
  * the `benchmarks/results` page.
  *

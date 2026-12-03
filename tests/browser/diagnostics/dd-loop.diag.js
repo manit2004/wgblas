@@ -1,6 +1,6 @@
 // Diagnostic, not part of the suite: run with
 //   node tests/browser/run.mjs tests/browser/diagnostics/dd-loop.diag.js
-// (browser only — it reads the bundled shader sources). Add
+// (browser only — it links its kernels in the page, with wesl). Add
 // WGBLAS_BROWSER_ARGS=--disable-dawn-features=use_dxc for FXC as a control.
 //
 // dtrsv_small gave wrong answers in Chrome on Windows (DXC's code on D3D12's
@@ -18,7 +18,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { init, cleanup } from "wgblas";
-import { shaderSources } from "../../../src/shaders/index.mjs";
+import { link } from "wesl";
+// The library as written (not linked): each variant below is linked against it.
+import dekker from "../../../src/shaders/f64/dekker.wesl" with { type: "text" };
+import add from "../../../src/shaders/f64/utils/add.wesl" with { type: "text" };
+import multiply from "../../../src/shaders/f64/utils/multiply.wesl" with { type: "text" };
+import divide from "../../../src/shaders/f64/utils/divide.wesl" with { type: "text" };
 import {
   uploadBuffer,
   createResultBuffer,
@@ -33,14 +38,12 @@ const f = Math.fround;
 const aAt = (i, j) => f(0.25 + 0.01 * (i + j));
 const xAt = (j) => f(1 + 0.5 * j);
 
-const LIBRARY = [
-  "f64/dekker",
-  "f64/utils/add",
-  "f64/utils/multiply",
-  "f64/utils/divide",
-]
-  .map((name) => shaderSources[name])
-  .join("\n");
+const LIBRARY = {
+  "./f64/dekker.wesl": dekker,
+  "./f64/utils/add.wesl": add,
+  "./f64/utils/multiply.wesl": multiply,
+  "./f64/utils/divide.wesl": divide,
+};
 
 // What b_i should come out as, for each kind of computation below.
 const EXPECTED = {
@@ -172,7 +175,12 @@ function kernel({ pre = "", body }) {
     ${body}
   }`
     : "";
-  return /* wgsl */ `
+  return /* wesl */ `
+import package::f64::dekker::DD;
+import package::f64::utils::add::{ddAddProtected, ddSubProtected};
+import package::f64::utils::multiply::ddMulProtected;
+import package::f64::utils::divide::ddDivProtected;
+
 const LEN: u32 = ${LEN}u;
 struct Params { len: u32 }
 @group(0) @binding(0) var<storage, read> A: array<f32>;
@@ -215,7 +223,12 @@ test("dtrsv_small-shaped loops, one change at a time", async (t) => {
   for (const [name, variant] of Object.entries(VARIANTS)) {
     await t.test(name, async () => {
       const module = device.createShaderModule({
-        code: `${LIBRARY}\n${kernel(variant)}`,
+        code: (
+          await link({
+            weslSrc: { ...LIBRARY, "./main.wesl": kernel(variant) },
+            rootModuleName: "main",
+          })
+        ).dest,
       });
       const pipeline = await device.createComputePipelineAsync({
         layout: "auto",

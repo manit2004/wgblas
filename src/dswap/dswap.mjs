@@ -17,7 +17,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 // dswap: x <-> y, double-double (Dekker) f64 emulation of sswap — x and y
 // are each split into an f32 (hi, lo) pair; WGSL has no f64 type. Unlike
 // dscal/daxpy/ddot, a swap has no arithmetic at all, so it needs no Dekker
-// shader dependencies (dekker.wgsl/add.wgsl/multiply.wgsl) — dswap.wgsl is
+// shader dependencies (dekker.wesl/add.wesl/multiply.wesl) — dswap.wesl is
 // entirely self-contained.
 export async function dswap(device, n, x, incx, y, incy) {
   const xIsGpu = x instanceof GpuVector;

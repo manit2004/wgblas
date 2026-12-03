@@ -55,6 +55,11 @@
  * specifically for general computation. This library only uses compute shaders,
  * so we call them simply "shaders" throughout.
  *
+ * The shaders are written in [WESL](https://wesl-lang.dev), WGSL plus
+ * `import`: the double-precision kernels import the double-double library
+ * they share (`src/shaders/f64/`), and a linker turns each kernel into the one
+ * plain WGSL module WebGPU compiles — see `devdocs/shaders`.
+ *
  * ## New to GPU programming?
  *
  * Read these two chapters from the CUDA Programming Guide — the mental models

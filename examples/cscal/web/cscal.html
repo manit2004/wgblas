@@ -3,12 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <title>cscal — wgblas browser example</title>
-    <script src="https://unpkg.com/wgblas/dist/wgblas.browser.js"></script>
   </head>
   <body>
     <pre id="out">Running…</pre>
-    <script>
-      const { init, cscal, cleanup, Complex32, Complex32Array } = window.wgblas;
+    <script type="module">
+      import { init, cleanup } from "https://unpkg.com/wgblas/dist/init.js";
+      import { cscal } from "https://unpkg.com/wgblas/dist/cscal.js";
+      import { Complex32, Complex32Array } from "https://unpkg.com/wgblas/dist/helpers.js";
 
       (async () => {
         const device = await init();

@@ -2,8 +2,9 @@
 // assets/custom.js on every page. It brings the examples to life —
 //
 //   - JavaScript examples (code blocks that `import` something): an editor
-//     and a ▶ Run button that runs the code against the real wgblas browser
-//     bundle, with what it logs shown below the block;
+//     and a ▶ Run button that runs the code against the real wgblas ES
+//     modules (docs/dist/: only the routines it imports, and their
+//     shaders), with what it logs shown below the block;
 //   - HTML examples (code blocks that start `<!doctype html>`): an editor and
 //     a ▶ Run button that renders the page in a sandboxed iframe below;
 //
@@ -163,21 +164,78 @@
   // ── JavaScript examples ────────────────────────────────────────────────
 
   // Examples are written as modules — `import { sgemm } from "wgblas/sgemm"`
-  // — but an import can't run outside one. Every named import from wgblas
-  // (or a subpath) becomes one destructuring of the global the browser
-  // bundle sets: `const { sgemm } = window.wgblas;`. Default and namespace
-  // imports aren't rewritten (the examples don't use them).
+  // — but an import can't run outside one, so each named import from wgblas
+  // (or a subpath) is rewritten. Over HTTP it becomes a dynamic import of the
+  // docs' own ES modules (docs/dist/, the npm package's dist/): one per
+  // routine, carrying only that routine's shaders, plus init, GpuVector,
+  // GpuMatrix and helpers. A name imported from the root ("wgblas") loads
+  // the module that exports it, so a run fetches only what its example uses.
+  // From disk (file://), where browsers won't load modules, it reads the
+  // one-script bundle's global instead. Default and namespace imports aren't
+  // rewritten (the examples don't use them).
   const WGBLAS_IMPORT =
-    /import\s*\{([^}]+)\}\s*from\s*["']wgblas(?:\/[^"']*)?["'];?\n?/g;
+    /import\s*\{([^}]+)\}\s*from\s*["'](wgblas(?:\/[^"']*)?)["'];?\n?/g;
+  const DIST = DOCS_ROOT + "dist/";
+  const AS_MODULES = location.protocol !== "file:";
 
-  function withGlobalImports(source) {
-    const names = new Set();
-    const body = source.replace(WGBLAS_IMPORT, (_, list) => {
-      for (const name of list.split(",")) if (name.trim()) names.add(name.trim());
+  // The dist/ module for a name imported from the root; any name not listed
+  // is a routine, in a module of its own name.
+  const ROOT_MODULES = {
+    init: "init",
+    cleanup: "init",
+    gpuName: "init",
+    GpuVector: "GpuVector",
+    GpuMatrix: "GpuMatrix",
+    randomFloat32Array: "helpers",
+    randomFloat64Array: "helpers",
+    randomTriangularFloat32Array: "helpers",
+    Complex32: "helpers",
+    Complex32Array: "helpers",
+    Complex64: "helpers",
+    Complex64Array: "helpers",
+  };
+  // ...and for a subpath not named after its module ("wgblas/sgemm" is).
+  const SUBPATH_MODULES = {
+    "classes/GpuVector": "GpuVector",
+    "classes/GpuMatrix": "GpuMatrix",
+    "classes/Complex32": "helpers",
+    "classes/Complex64": "helpers",
+    random: "helpers",
+  };
+  function moduleFor(specifier, name) {
+    if (specifier === "wgblas") return ROOT_MODULES[name] ?? name;
+    const sub = specifier.slice("wgblas/".length);
+    return SUBPATH_MODULES[sub] ?? sub;
+  }
+
+  function rewriteImports(source) {
+    const modules = new Map(); // dist/ module → bindings it provides
+    const body = source.replace(WGBLAS_IMPORT, (_, list, specifier) => {
+      for (const item of list.split(",")) {
+        const [name, alias] = item.trim().split(/\s+as\s+/);
+        if (!name) continue;
+        const module = moduleFor(specifier, name);
+        if (!modules.has(module)) modules.set(module, new Set());
+        modules.get(module).add(alias ? `${name}: ${alias}` : name);
+      }
       return "";
     });
-    if (names.size === 0) return body;
-    return `const { ${[...names].join(", ")} } = window.wgblas;\n${body}`;
+    if (modules.size === 0) return body;
+    const imports = AS_MODULES
+      ? [...modules].map(
+          ([module, names]) =>
+            `const { ${[...names].join(", ")} } = await import(${JSON.stringify(`${DIST}${module}.js`)});`,
+        )
+      : [
+          `const { ${[...modules.values()].flatMap((n) => [...n]).join(", ")} } = window.wgblas;`,
+        ];
+    return `${imports.join("\n")}\n${body}`;
+  }
+
+  // Releases the example's GPU devices, from whichever build it ran against.
+  async function releaseDevices() {
+    if (AS_MODULES) (await import(`${DIST}init.js`)).cleanup();
+    else window.wgblas?.cleanup();
   }
 
   // A logged value as text: typed arrays to 4 decimals, objects as JSON.
@@ -246,13 +304,13 @@
     const lines = [];
     const restoreConsole = captureConsole(lines);
     try {
-      await new AsyncFunction(withGlobalImports(source))();
+      await new AsyncFunction(rewriteImports(source))();
       return lines.length ? lines.join("\n") : "(no output)";
     } finally {
       restoreConsole();
       // A fresh GPU device for the next run.
       try {
-        window.wgblas?.cleanup();
+        await releaseDevices();
       } catch {
         // already released
       }
@@ -279,7 +337,7 @@
       button.textContent = "⏳ Running…";
       output.textContent = "";
       try {
-        await loadScript(DOCS_ROOT + "wgblas.browser.js");
+        if (!AS_MODULES) await loadScript(DOCS_ROOT + "wgblas.browser.js");
         output.textContent = await runExample(readCode());
       } catch (err) {
         output.textContent = `❌ ${err.message}`;
@@ -304,6 +362,14 @@
       : style + html;
   }
 
+  // The page loading wgblas from these docs rather than unpkg: unpkg serves
+  // the latest npm release, the docs their own build, which an example on
+  // them was written against. Over HTTP only (the modules need it).
+  const UNPKG_DIST = /https:\/\/unpkg\.com\/wgblas\/dist\//g;
+  function withDocsBuild(html) {
+    return AS_MODULES ? html.replace(UNPKG_DIST, DIST) : html;
+  }
+
   // Sets up an HTML example; returns whether `pre` is one.
   function setUpHtmlExample(pre) {
     const code = pre.querySelector("code.html");
@@ -319,7 +385,7 @@
     addRunButton(pre, (button) => {
       frame.style.display = "block";
       // Setting srcdoc again reloads the frame: each click runs it afresh.
-      frame.srcdoc = withPreviewTheme(readCode());
+      frame.srcdoc = withPreviewTheme(withDocsBuild(readCode()));
       button.textContent = "↻ Re-run";
     });
     return true;

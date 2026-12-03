@@ -55,15 +55,11 @@ export async function daxpy(device, n, alpha, x, incx, y, incy) {
       "y does not have enough elements for the given n and incy.",
     );
 
-  // Concatenated with f64/dekker.wgsl (DD struct), f64/utils/add.wgsl
-  // (fsub/negf/fastTwoSumProtected/ddAddProtected), and f64/utils/multiply.wgsl
-  // (ddMulProtected) — WGSL has no #include.
   // Reference BLAS quick return (alpha = 0 leaves y as it is): no GPU
   // round trip, which would also round full-precision doubles.
   if (alpha === 0) return yIsGpu ? {} : { y };
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const pipeline = await getPipeline(device, [...f64Deps, "daxpy"]);
+  const pipeline = await getPipeline(device, "daxpy");
 
   const { hi: alphaHi, lo: alphaLo } = splitDoubleDouble(
     new Float64Array([alpha]),

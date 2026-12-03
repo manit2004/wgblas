@@ -36,10 +36,10 @@ const at = (v, r, c) => ({ ...v, off: v.off + r * v.rs + c * v.cs });
 // dtrsm: B := alpha*op(A)^-1*B (side='left') or alpha*B*op(A)^-1
 // (side='right'), A triangular — double-double (Dekker) f64 emulation of
 // strsm's substitution path. Blocked over 64-row diagonal blocks, one compute
-// pass: dtrsm_small.wgsl solves each diagonal block in place on B (a single
+// pass: dtrsm_small.wesl solves each diagonal block in place on B (a single
 // dispatch when the order fits one block), then the trailing update
 // subtracts the block's contribution from the rows still to solve. That
-// update is dgemm_small on packed copies — block_transfer.wgsl gathers the
+// update is dgemm_small on packed copies — block_transfer.wesl gathers the
 // panel of op(A) and the remaining rows of B (Hi and Lo halves alike: moving
 // values is exact) and scatters the rows back — since dgemm_small, unlike
 // sgemm, can't address operands at an offset. No explicit block inverses
@@ -168,18 +168,9 @@ export async function dtrsm(
   const maxRest =
     aOrder - (Math.min(blockStarts[0] + BLOCK_SIZE, aOrder) - blockStarts[0]);
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const solvePipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/divide", "dtrsm_small"],
-    "main",
-  );
+  const solvePipeline = await getPipeline(device, "dtrsm_small", "main");
   // Always dgemm_small — dgemm_large measured ~2x slower (see dgemm.mjs).
-  const gemmPipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/batch", "dgemm_small"],
-    "main",
-  );
+  const gemmPipeline = await getPipeline(device, "dgemm_small", "main");
   const transferPipeline =
     numBlocks > 1 ? await getPipeline(device, "block_transfer") : null;
   const solveGroups = requireWorkgroupCount(
@@ -337,7 +328,7 @@ export async function dtrsm(
     };
 
     // Substitution solve of one diagonal block, in place on B through views
-    // (see dtrsm_small.wgsl); xLd > 0 also leaves a packed copy in X.
+    // (see dtrsm_small.wesl); xLd > 0 also leaves a packed copy in X.
     const solve = (Av, Bv2, order, alphaS, xLd) => {
       const solveParams = params(
         [

@@ -19,7 +19,7 @@ import { requireGpuDevice, requireSameDevice } from "../util/device.mjs";
 // dnrm2: sqrt(sum(x[i]*x[i])), double-double (Dekker) f64 emulation of
 // snrm2 — the same fixed-scale Blue's algorithm (three magnitude-binned
 // sums, no per-element division), with double-double accumulators and
-// thresholds adjusted for double-double precision. See dnrm2.wgsl.
+// thresholds adjusted for double-double precision. See dnrm2.wesl.
 export async function dnrm2(device, n, x, incx) {
   const xIsGpu = x instanceof GpuVector;
 
@@ -38,26 +38,8 @@ export async function dnrm2(device, n, x, incx) {
       "x does not have enough elements for the given n and incx.",
     );
 
-  // Concatenated with f64/dekker.wgsl (DD struct), f64/utils/abs.wgsl
-  // (ddAbs), f64/utils/greater.wgsl (ddGreater), f64/utils/add.wgsl
-  // (ddAddProtected), f64/utils/multiply.wgsl (ddMulProtected), and — for
-  // the reduction's final combine only — f64/utils/divide.wgsl
-  // (ddDivProtected) and f64/utils/sqrt.wgsl (ddSqrtProtected). WGSL has no
-  // #include.
-  const f64Deps = [
-    "f64/dekker",
-    "f64/utils/abs",
-    "f64/utils/greater",
-    "f64/utils/add",
-    "f64/utils/multiply",
-    "f64/utils/divide",
-    "f64/utils/sqrt",
-  ];
-  const pipelineMain = await getPipeline(device, [...f64Deps, "dnrm2"]);
-  const pipelineReduce = await getPipeline(device, [
-    ...f64Deps,
-    "reduction/scaledSumF64",
-  ]);
+  const pipelineMain = await getPipeline(device, "dnrm2");
+  const pipelineReduce = await getPipeline(device, "reduction/scaledSumF64");
 
   let xHiBuffer = null;
   let xLoBuffer = null;
@@ -77,7 +59,7 @@ export async function dnrm2(device, n, x, incx) {
       xLoBuffer = uploadBuffer(device, lo, "dnrm2-xLo", false);
     }
     // 2*WGS partials of PARTIAL_LEN floats: (big, medium, small) DD sums and
-    // an Inf/NaN flag — see dnrm2.wgsl.
+    // an Inf/NaN flag — see dnrm2.wesl.
     partialsBuffer = createStorageBuffer(
       device,
       2 * WGS * PARTIAL_LEN * 4,
@@ -129,7 +111,7 @@ export async function dnrm2(device, n, x, incx) {
       pairPromise,
     ]);
 
-    // reduction/scaledSumF64.wgsl already combines the three sums into the
+    // reduction/scaledSumF64.wesl already combines the three sums into the
     // norm on the GPU — no separate sqrt step here.
     const nrm2 = mergeDoubleDouble(hiArr, loArr)[0];
 

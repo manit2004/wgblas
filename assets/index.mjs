@@ -71,35 +71,49 @@
  *    dependency.
  * 3. **On click**, for a JS block:
  *    - Stops with a warning if `navigator.gpu` isn't available.
- *    - Loads `wgblas.browser.js` from the docs root on the first click (the
- *      IIFE bundle `scripts/build-browser.mjs` publishes there), shared by
- *      every block afterwards.
  *    - **Transforms imports** — removes every named import from `wgblas` or
- *      `wgblas/...` in the *current editor contents* and gathers the names
- *      into one `const { a, b } = window.wgblas;` at the top. Only named
- *      imports (`import { … }`) are handled — default and namespace imports
- *      are left as-is and will fail to run.
+ *      `wgblas/...` in the *current editor contents* and puts at the top, for
+ *      each ES module that provides them, one
+ *      `const { a, b } = await import("<docs root>/dist/<module>.js");`.
+ *      `wgblas/sgemm` is `dist/sgemm.js`; a name imported from the root goes
+ *      to the module that exports it (`init` → `dist/init.js`, `sscal` →
+ *      `dist/sscal.js`), so a run fetches only the routines its example uses,
+ *      each with only its own shaders. Only named imports (`import { … }`)
+ *      are handled — default and namespace imports are left as-is and will
+ *      fail to run.
  *    - Runs the result as the body of an `async` function (so top-level
  *      `await` works, and the code sees only globals), capturing
  *      `console.log`/`warn`/`error`/`table` output (typed arrays and tables
  *      formatted for readability) into a panel below the block; a thrown
  *      error shows there as `❌ <message>`.
- *    - Calls `wgblas.cleanup()` afterwards, so every run starts on a fresh
- *      device.
+ *    - Calls `cleanup()` (from `dist/init.js`) afterwards, so every run
+ *      starts on a fresh device.
  * 4. **On click**, for an HTML block:
- *    - Takes the current editor contents, injects a small `<style>` block
- *      matching the site's active light/dark theme (the iframe's document is
- *      separate from the parent page and doesn't inherit its CSS), and
- *      assigns it to an `<iframe srcdoc>` — reassigning `srcdoc` reloads the
- *      iframe, so re-running executes the page fresh each click.
+ *    - Takes the current editor contents, points its unpkg imports
+ *      (`https://unpkg.com/wgblas/dist/…`) at the docs' own `dist/`, so it
+ *      runs against the build the docs describe rather than the latest npm
+ *      release, injects a small `<style>` block matching the site's active
+ *      light/dark theme (the iframe's document is separate from the parent
+ *      page and doesn't inherit its CSS), and assigns it to an
+ *      `<iframe srcdoc>` — reassigning `srcdoc` reloads the iframe, so
+ *      re-running executes the page fresh each click. The sandboxed iframe
+ *      has no origin of its own, so its imports are cross-origin: GitHub
+ *      Pages allows them (`Access-Control-Allow-Origin: *`).
  *
- * ### Why `window.wgblas`
+ * ### Why rewrite the imports
  *
  * ES module `import` statements can't run outside a module: they're static
  * declarations, resolved before the code runs. The transform replaces them
- * with destructuring assignments against `window.wgblas`, the global the
- * IIFE bundle registers on load. That gives code that can run in a function
- * body while the source still reads like normal module imports.
+ * with dynamic `import()` calls, which can run in a function body, while the
+ * source still reads like normal module imports.
+ *
+ * ### Opened from disk
+ *
+ * Browsers won't load ES modules on a page opened from disk (`file://`). There
+ * the runner falls back to the one-script bundle, `wgblas.browser.js` at the
+ * docs root: it loads that once and destructures `window.wgblas` instead.
+ * HTML previews keep loading from unpkg, which has the per-routine modules
+ * from the first release that ships them.
  *
  * @module assets
  */

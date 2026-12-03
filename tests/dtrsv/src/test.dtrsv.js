@@ -125,7 +125,7 @@ test("dtrsv fixtures", async (t) => {
 
 // Small hand-picked scenarios (transpose x uplo x diag combos, non-unit stride)
 // loaded from edge-cases.json. dtrsv is the first L2 routine using
-// ddDivProtected (non-unit-diagonal division), which divide.wgsl's own
+// ddDivProtected (non-unit-diagonal division), which divide.wesl's own
 // header documents as having much higher low-power/Intel variance than
 // mul/add — bit-exact equality against stdlib (what dtrmv/dsymv/dgemv's
 // division-free edge cases use) isn't reliable here even for "clean" inputs
@@ -190,7 +190,7 @@ test("dtrsv zero-dimension (regression)", async (t) => {
 // Fixtures stay within one 64-row block, so neither the few-block
 // substitution path past one block nor the inverse path ever runs there. Up
 // to 2 blocks (dtrsv.mjs's SUBSTITUTION_MAX_BLOCKS), each diagonal block is
-// solved by substitution (dtrsv_small.wgsl, in place on x) and a presolved
+// solved by substitution (dtrsv_small.wesl, in place on x) and a presolved
 // dtrsv_step does only the trailing update: one block at its cap (64), a
 // ragged one (37), n=1, two blocks ragged (100) and full (128). 3, 5 and 10
 // blocks (150, 300, 600) take the inverse path (dtrsv_small's invert mode,

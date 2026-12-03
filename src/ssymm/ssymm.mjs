@@ -36,7 +36,7 @@ import { layoutOf, flipTrans } from "../util/layout.mjs";
 
 // ssymm: C := alpha*A*B + beta*C (side='left') or alpha*B*A + beta*C
 // (side='right'), A symmetric. No fused kernel — symmetrize then sgemm,
-// both on one command encoder. See symmetrize.wgsl.
+// both on one command encoder. See symmetrize.wesl.
 export async function ssymm(
   device,
   side,

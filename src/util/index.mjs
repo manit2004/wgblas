@@ -12,7 +12,7 @@
  *
  * | Module | Concern |
  * |---|---|
- * | `pipeline` | compiling and caching pipelines, concatenating shader files |
+ * | `pipeline` | linking shaders (in Node.js), compiling and caching pipelines |
  * | `buffer` | storage, params, result and readback buffers; the readback pool; vec4 views |
  * | `bindgroup` | binding buffers in `@binding` order |
  * | `compute` | encoding passes and submitting them, single- or multi-pass |

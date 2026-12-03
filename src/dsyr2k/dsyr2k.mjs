@@ -182,12 +182,7 @@ export async function dsyr2k(
   const skipAB = alpha === 0;
   const kRun = skipAB ? 0 : k;
 
-  const f64Deps = ["f64/dekker", "f64/utils/add", "f64/utils/multiply"];
-  const pipeline = await getPipeline(
-    device,
-    [...f64Deps, "f64/utils/batch", "dgemm_small"],
-    "main",
-  );
+  const pipeline = await getPipeline(device, "dgemm_small", "main");
   const wgCount = {
     x: requireWorkgroupCount(device, Math.ceil(n / BN_SMALL), "dsyr2k", "x"),
     y: requireWorkgroupCount(device, Math.ceil(n / BM_SMALL), "dsyr2k", "y"),
