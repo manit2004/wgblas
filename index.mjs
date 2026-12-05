@@ -1,6 +1,7 @@
 export { init, cleanup, gpuName } from "./src/init.mjs";
 export { GpuVector } from "./src/classes/GpuVector.mjs";
 export { GpuMatrix } from "./src/classes/GpuMatrix.mjs";
+export { GpuSparseMatrix } from "./src/classes/GpuSparseMatrix.mjs";
 export { Complex32, Complex32Array } from "./src/classes/Complex32.mjs";
 export { Complex64, Complex64Array } from "./src/classes/Complex64.mjs";
 export {

@@ -69,7 +69,13 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 // the init and utils tests reach into internals dist/ doesn't export.
 const DIST = process.env.WGBLAS_BROWSER_DIST === "1";
 const DIST_DIR = join(ROOT, "dist");
-const DIST_ROOT = ["init.js", "GpuVector.js", "GpuMatrix.js", "helpers.js"]
+const DIST_ROOT = [
+  "init.js",
+  "GpuVector.js",
+  "GpuMatrix.js",
+  "GpuSparseMatrix.js",
+  "helpers.js",
+]
   .map((f) => `export * from ${JSON.stringify(join(DIST_DIR, f))};`)
   .join("\n");
 const distFor = (specifier) => {
@@ -79,6 +85,7 @@ const distFor = (specifier) => {
     {
       "classes/GpuVector": "GpuVector.js",
       "classes/GpuMatrix": "GpuMatrix.js",
+      "classes/GpuSparseMatrix": "GpuSparseMatrix.js",
       "classes/Complex32": "helpers.js",
       "classes/Complex64": "helpers.js",
       random: "helpers.js",

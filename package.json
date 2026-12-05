@@ -20,6 +20,10 @@
       "types": "./src/classes/GpuMatrix.d.mts",
       "import": "./src/classes/GpuMatrix.mjs"
     },
+    "./classes/GpuSparseMatrix": {
+      "types": "./src/classes/GpuSparseMatrix.d.mts",
+      "import": "./src/classes/GpuSparseMatrix.mjs"
+    },
     "./classes/Complex32": {
       "types": "./src/classes/Complex32.d.mts",
       "import": "./src/classes/Complex32.mjs"
