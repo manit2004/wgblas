@@ -6,6 +6,7 @@ import {
 } from "../util/buffer.mjs";
 import { extractResult, extractResultPair } from "../util/result.mjs";
 import { splitDoubleDouble, mergeDoubleDouble } from "../util/f64.mjs";
+import { WGS } from "../util/constants.mjs";
 
 // A sparse matrix in CSR (compressed sparse row) form, held on the GPU:
 // row i's nonzeros are values[rowPtr[i] .. rowPtr[i+1]), at the columns
@@ -170,6 +171,24 @@ export class GpuSparseMatrix {
    * Uint32Array). All three come back through one submit.
    */
   async read() {
+    const { hi, lo, colIdx, rowPtr } = await this._readRaw();
+    return {
+      values: lo ? mergeDoubleDouble(hi, lo) : hi,
+      colIdx,
+      rowPtr,
+      rows: this.rows,
+      cols: this.cols,
+    };
+  }
+
+  /**
+   * The stored arrays exactly, through one submit: `hi` (the values, or
+   * their hi halves), `lo` (the lo halves, or null), `colIdx` and `rowPtr`,
+   * trimmed to nnz. Raw halves, not merged doubles, so a copy (the
+   * transpose) keeps every bit.
+   * @internal
+   */
+  async _readRaw() {
     const device = this.device;
     const enc = device.createCommandEncoder();
     const valuesRb = this._loBuf
@@ -179,23 +198,49 @@ export class GpuSparseMatrix {
     const rowPtrRb = stageReadback(device, enc, this._rowPtrBuf);
     device.queue.submit([enc.finish()]);
 
-    const [valuesRaw, colIdx, rowPtr] = await Promise.all([
+    const [values, colIdx, rowPtr] = await Promise.all([
       this._loBuf
-        ? extractResultPair(valuesRb).then(({ hi, lo }) =>
-            mergeDoubleDouble(hi, lo),
-          )
-        : extractResult(valuesRb, Float32Array),
+        ? extractResultPair(valuesRb)
+        : extractResult(valuesRb, Float32Array).then((hi) => ({
+            hi,
+            lo: null,
+          })),
       extractResult(colIdxRb, Uint32Array),
       extractResult(rowPtrRb, Uint32Array),
     ]);
     // Trim the one-element placeholders of an empty matrix.
     return {
-      values: valuesRaw.subarray(0, this.nnz),
+      hi: values.hi.subarray(0, this.nnz),
+      lo: values.lo ? values.lo.subarray(0, this.nnz) : null,
       colIdx: colIdx.subarray(0, this.nnz),
       rowPtr,
-      rows: this.rows,
-      cols: this.cols,
     };
+  }
+
+  /**
+   * This matrix's transpose (cols × rows) as another GpuSparseMatrix, for
+   * op(A) = Aᵀ: built on first use from a read-back of this one, then
+   * cached (the in-flight build too, so concurrent callers share it).
+   * destroy() frees it. Values move as stored (hi/lo halves), so the copy is
+   * exact.
+   * @internal
+   */
+  _transposed() {
+    this._transposedBuild ??= buildTransposed(this);
+    return this._transposedBuild;
+  }
+
+  /**
+   * Threads per row for the csrmv kernels: the mean row length rounded up
+   * to a power of two, from 1 to a whole workgroup (WGS). Short rows then
+   * share a workgroup, and a long row is split across one.
+   * @internal
+   */
+  _threadsPerRow() {
+    const mean = this.nnz / this.rows;
+    let t = 1;
+    while (t < mean && t < WGS) t *= 2;
+    return t;
   }
 
   destroy() {
@@ -203,5 +248,56 @@ export class GpuSparseMatrix {
     if (this._loBuf) this._loBuf.destroy();
     this._colIdxBuf.destroy();
     this._rowPtrBuf.destroy();
+    this._transposedBuild?.then((t) => t.destroy());
   }
+}
+
+// Aᵀ in CSR is A in CSC: count each column's entries, prefix-sum the counts
+// into row pointers, then walk A's rows in order, so each of Aᵀ's rows gets
+// its column indices (A's row numbers) already strictly increasing.
+async function buildTransposed(A) {
+  const { rows, cols, nnz, device } = A;
+  const { hi, lo, colIdx, rowPtr } = await A._readRaw();
+
+  const tRowPtr = new Uint32Array(cols + 1);
+  for (let k = 0; k < nnz; k++) tRowPtr[colIdx[k] + 1]++;
+  let maxRowNnz = 0;
+  for (let j = 0; j < cols; j++) {
+    if (tRowPtr[j + 1] > maxRowNnz) maxRowNnz = tRowPtr[j + 1];
+    tRowPtr[j + 1] += tRowPtr[j];
+  }
+
+  // At least one element each: WebGPU can't bind a zero-size buffer.
+  const size = Math.max(nnz, 1);
+  const tColIdx = new Uint32Array(size);
+  const tHi = new Float32Array(size);
+  const tLo = lo ? new Float32Array(size) : null;
+  const next = tRowPtr.slice(0, cols);
+  for (let i = 0; i < rows; i++)
+    for (let k = rowPtr[i]; k < rowPtr[i + 1]; k++) {
+      const d = next[colIdx[k]]++;
+      tColIdx[d] = i;
+      tHi[d] = hi[k];
+      if (tLo) tLo[d] = lo[k];
+    }
+
+  return new GpuSparseMatrix({
+    valuesBuffer: uploadBuffer(
+      device,
+      tHi,
+      lo ? "gpu-sparse-t-f64-hi" : "gpu-sparse-t-values",
+      true,
+    ),
+    valuesLoBuffer: tLo
+      ? uploadBuffer(device, tLo, "gpu-sparse-t-f64-lo", true)
+      : null,
+    colIdxBuffer: uploadBuffer(device, tColIdx, "gpu-sparse-t-colidx", true),
+    rowPtrBuffer: uploadBuffer(device, tRowPtr, "gpu-sparse-t-rowptr", true),
+    rows: cols,
+    cols: rows,
+    nnz,
+    maxRowNnz,
+    dtype: A.dtype,
+    device,
+  });
 }

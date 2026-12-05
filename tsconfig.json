@@ -54,6 +54,8 @@
       "wgblas/ssyr2": ["./src/ssyr2/ssyr2.d.mts"],
       "wgblas/dsyr2": ["./src/dsyr2/dsyr2.d.mts"],
       "wgblas/dgemv": ["./src/dgemv/dgemv.d.mts"],
+      "wgblas/scsrmv": ["./src/scsrmv/scsrmv.d.mts"],
+      "wgblas/dcsrmv": ["./src/dcsrmv/dcsrmv.d.mts"],
       "wgblas/dsymv": ["./src/dsymv/dsymv.d.mts"],
       "wgblas/dtrmv": ["./src/dtrmv/dtrmv.d.mts"],
       "wgblas/dtrsv": ["./src/dtrsv/dtrsv.d.mts"],

@@ -164,6 +164,14 @@
       "types": "./src/dgemv/dgemv.d.mts",
       "import": "./src/dgemv/dgemv.mjs"
     },
+    "./scsrmv": {
+      "types": "./src/scsrmv/scsrmv.d.mts",
+      "import": "./src/scsrmv/scsrmv.mjs"
+    },
+    "./dcsrmv": {
+      "types": "./src/dcsrmv/dcsrmv.d.mts",
+      "import": "./src/dcsrmv/dcsrmv.mjs"
+    },
     "./dsymv": {
       "types": "./src/dsymv/dsymv.d.mts",
       "import": "./src/dsymv/dsymv.mjs"

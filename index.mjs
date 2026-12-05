@@ -41,6 +41,8 @@ export { dsyr } from "./src/dsyr/dsyr.mjs";
 export { ssyr2 } from "./src/ssyr2/ssyr2.mjs";
 export { dsyr2 } from "./src/dsyr2/dsyr2.mjs";
 export { dgemv } from "./src/dgemv/dgemv.mjs";
+export { scsrmv } from "./src/scsrmv/scsrmv.mjs";
+export { dcsrmv } from "./src/dcsrmv/dcsrmv.mjs";
 export { dsymv } from "./src/dsymv/dsymv.mjs";
 export { dtrmv } from "./src/dtrmv/dtrmv.mjs";
 export { dtrsv } from "./src/dtrsv/dtrsv.mjs";

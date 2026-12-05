@@ -300,6 +300,13 @@ routineShaders.dtrsm = {
   block_transfer: blockTransfer, // gathers those copies and scatters the update back, per DD half
 };
 
+// Sparse Level 2, CSR. Each routine's transposed case runs the same kernel on
+// its matrix's cached transpose; alpha = 0 is the scale-only pass.
+import scsrmv from "./scsrmv.wesl"; // threadsPerRow threads per row, 64 / threadsPerRow rows per workgroup, partial sums added in workgroup memory
+routineShaders.scsrmv = { scsrmv, reduce_partials }; // reduce_partials: the alpha = 0 scale pass
+import dcsrmv from "./dcsrmv.wesl"; // f64 sibling of scsrmv — every thread loops as long as the block's longest row, so the protected ops' barriers stay uniform
+routineShaders.dcsrmv = { dcsrmv, reduce_partials_f64 }; // reduce_partials_f64: the alpha = 0 scale pass
+
 /**
  * Flat shader-name → linked WGSL registry — what `getPipeline()`/`loadShader()` (see
  * `util/pipeline.mjs`) actually look shaders up in, in the browser. Derived from

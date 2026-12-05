@@ -95,9 +95,23 @@ export declare class GpuSparseMatrix {
     cols: number;
   }>;
 
+  /** @internal The stored arrays exactly (values as raw hi/lo halves, not merged), trimmed to nnz. */
+  _readRaw(): Promise<{
+    hi: Float32Array;
+    lo: Float32Array | null;
+    colIdx: Uint32Array;
+    rowPtr: Uint32Array;
+  }>;
+
+  /** @internal This matrix's transpose as a cols × rows GpuSparseMatrix, built on first use and cached; destroy() frees it. */
+  _transposed(): Promise<GpuSparseMatrix>;
+
+  /** @internal Threads per row for the csrmv kernels: the mean row length rounded up to a power of two, 1 to 64. */
+  _threadsPerRow(): number;
+
   /**
-   * Destroys the underlying GPU buffers. Call when the matrix is no longer
-   * needed to free GPU memory.
+   * Destroys the underlying GPU buffers, and the cached transpose if one was
+   * built. Call when the matrix is no longer needed to free GPU memory.
    */
   destroy(): void;
 }
