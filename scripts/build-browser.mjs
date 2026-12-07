@@ -174,21 +174,20 @@ await esbuild.build({
 });
 
 const routines = Object.keys(routineShaders);
+// fuse() writes its kernels as it runs, so its module brings no shaders.
+const modules = {
+  ...Object.fromEntries(routines.map((n) => [n, routineEntry(n)])),
+  fuse: `export { fuse, FusePlan } from "./src/fuse/fuse.mjs";`,
+};
 await esbuild.build({
   ...common,
   entryPoints: Object.fromEntries(
-    routines.map((name) => [name, `wgblas:entry/${name}`]),
+    Object.keys(modules).map((name) => [name, `wgblas:entry/${name}`]),
   ),
   external: [],
   format: "esm",
   outdir: dist,
-  plugins: [
-    virtualEntries(
-      Object.fromEntries(routines.map((n) => [n, routineEntry(n)])),
-    ),
-    fromCore,
-    linkedShaders,
-  ],
+  plugins: [virtualEntries(modules), fromCore, linkedShaders],
 });
 
 // The non-routine modules: core.js's exports, by the names users import.
@@ -207,7 +206,7 @@ for (const [name, names] of Object.entries(reexports))
   );
 
 console.log(
-  `dist/core.js, and ${routines.length} routine modules (each with only its shaders) plus init, GpuVector, GpuMatrix, GpuSparseMatrix, helpers, all importing it`,
+  `dist/core.js, and ${routines.length} routine modules (each with only its shaders) plus fuse, init, GpuVector, GpuMatrix, GpuSparseMatrix, helpers, all importing it`,
 );
 
 // The docs site serves the same modules, at docs/dist/: its Run buttons import

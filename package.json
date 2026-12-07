@@ -172,6 +172,10 @@
       "types": "./src/dcsrmv/dcsrmv.d.mts",
       "import": "./src/dcsrmv/dcsrmv.mjs"
     },
+    "./fuse": {
+      "types": "./src/fuse/fuse.d.mts",
+      "import": "./src/fuse/fuse.mjs"
+    },
     "./dsymv": {
       "types": "./src/dsymv/dsymv.d.mts",
       "import": "./src/dsymv/dsymv.mjs"

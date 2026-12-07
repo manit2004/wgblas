@@ -93,6 +93,23 @@ export function requireOperand(name, value, HostType, GpuType) {
 }
 
 /**
+ * Throws unless a strided vector holds `n` elements at stride `inc`: at least
+ * `(n - 1) * inc + 1` entries. For `n > 0`.
+ * @param {string} name - e.g. `"x"`
+ * @param {{ length: number }} v - a host array or GpuVector
+ * @param {number} n
+ * @param {number} inc
+ * @param {string} incName - e.g. `"incx"`
+ * @throws {Error} e.g. `"x does not have enough elements for the given n and incx."`
+ */
+export function requireVectorLength(name, v, n, inc, incName) {
+  if (v.length < (n - 1) * inc + 1)
+    throw new Error(
+      `${name} does not have enough elements for the given n and ${incName}.`,
+    );
+}
+
+/**
  * Throws unless the input matrices and the output matrix are all host arrays
  * or all GPU-resident: a GPU-resident input needs a GpuMatrix output to write
  * to, and a GpuMatrix output needs its inputs on the GPU too.

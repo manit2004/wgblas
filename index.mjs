@@ -43,6 +43,7 @@ export { dsyr2 } from "./src/dsyr2/dsyr2.mjs";
 export { dgemv } from "./src/dgemv/dgemv.mjs";
 export { scsrmv } from "./src/scsrmv/scsrmv.mjs";
 export { dcsrmv } from "./src/dcsrmv/dcsrmv.mjs";
+export { fuse, FusePlan } from "./src/fuse/fuse.mjs";
 export { dsymv } from "./src/dsymv/dsymv.mjs";
 export { dtrmv } from "./src/dtrmv/dtrmv.mjs";
 export { dtrsv } from "./src/dtrsv/dtrsv.mjs";

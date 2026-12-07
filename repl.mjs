@@ -42,6 +42,7 @@ import {
   dgemv,
   scsrmv,
   dcsrmv,
+  fuse,
   dsymv,
   dtrmv,
   dtrsv,
@@ -109,6 +110,7 @@ Object.assign(r.context, {
   dgemv,
   scsrmv,
   dcsrmv,
+  fuse,
   dsymv,
   dtrmv,
   dtrsv,
@@ -169,6 +171,7 @@ r.defineCommand("help", {
   dtrsv (device, uplo, trans, diag, n, A, lda, x, incx)               (A, x: Float64Array or GpuMatrix/GpuVector)
   scsrmv(device, trans, alpha, A, x, incx, beta, y, incy)            (A: GpuSparseMatrix of Float32Array values)
   dcsrmv(device, trans, alpha, A, x, incx, beta, y, incy)            (A: GpuSparseMatrix of Float64Array values; x, y: Float64Array or GpuVector)
+  fuse(device).sscal(…).saxpy(…).run()  (sscal, saxpy, scopy, sswap, srot, srotm in one kernel; resolves to { values: Map(x → result), kernels })
   dgemm (device, transA, transB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc) (A, B, C: Float64Array or GpuMatrix)
   dgemmtr(device, uplo, transA, transB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc) (A, B, C: Float64Array or GpuMatrix)
   dsyrk (device, uplo, trans, n, k, alpha, A, lda, beta, C, ldc)              (A, C: Float64Array or GpuMatrix)
