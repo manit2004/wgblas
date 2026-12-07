@@ -1,0 +1,141 @@
+[
+  {
+    "label": "sscal then saxpy reading the scaled x: one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 2 },
+      { "kind": "saxpy", "x": 0, "incx": 1, "y": 1, "incy": 1, "alpha": 3 }
+    ]
+  },
+  {
+    "label": "scale, axpy, rotate and swap one pair: one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 1.5 },
+      { "kind": "saxpy", "x": 0, "incx": 1, "y": 1, "incy": 1, "alpha": -0.5 },
+      {
+        "kind": "srot",
+        "x": 0,
+        "incx": 1,
+        "y": 1,
+        "incy": 1,
+        "c": 0.6,
+        "s": 0.8
+      },
+      { "kind": "sswap", "x": 0, "incx": 1, "y": 1, "incy": 1 }
+    ]
+  },
+  {
+    "label": "srotm with flags -1, 0 and 1 in a row: one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      {
+        "kind": "srotm",
+        "x": 0,
+        "incx": 1,
+        "y": 1,
+        "incy": 1,
+        "param": [-1, 0.5, -0.25, 2, 1.5]
+      },
+      {
+        "kind": "srotm",
+        "x": 0,
+        "incx": 1,
+        "y": 1,
+        "incy": 1,
+        "param": [0, 9, 0.75, -0.5, 9]
+      },
+      {
+        "kind": "srotm",
+        "x": 0,
+        "incx": 1,
+        "y": 1,
+        "incy": 1,
+        "param": [1, 1.25, 9, 9, -0.5]
+      }
+    ]
+  },
+  {
+    "label": "scopy x -> y, then srot of x and y (the compiler may factor c*x + s*y): one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      { "kind": "scopy", "x": 0, "incx": 2, "y": 1, "incy": 1 },
+      {
+        "kind": "srot",
+        "x": 0,
+        "incx": 2,
+        "y": 1,
+        "incy": 1,
+        "c": -0.001,
+        "s": -0.0025
+      }
+    ]
+  },
+  {
+    "label": "a chain of copies through all four vectors: one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      { "kind": "scopy", "x": 0, "incx": 1, "y": 1, "incy": 1 },
+      { "kind": "scopy", "x": 1, "incx": 1, "y": 2, "incy": 1 },
+      { "kind": "scopy", "x": 2, "incx": 1, "y": 3, "incy": 1 }
+    ]
+  },
+  {
+    "label": "different vectors with different strides: one kernel",
+    "n": 500,
+    "kernels": 1,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 2 },
+      { "kind": "sscal", "x": 1, "incx": 2, "alpha": 3 }
+    ]
+  },
+  {
+    "label": "n changes: two kernels",
+    "n": 500,
+    "kernels": 2,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 2 },
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 3, "small": 1 }
+    ]
+  },
+  {
+    "label": "x's stride changes: two kernels",
+    "n": 500,
+    "kernels": 2,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 2 },
+      { "kind": "sscal", "x": 0, "incx": 2, "alpha": 3 }
+    ]
+  },
+  {
+    "label": "every call a BLAS quick return (alpha = 1, alpha = 0, flag -2): no kernels",
+    "n": 10,
+    "kernels": 0,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 1 },
+      { "kind": "saxpy", "x": 0, "incx": 1, "y": 1, "incy": 1, "alpha": 0 },
+      {
+        "kind": "srotm",
+        "x": 0,
+        "incx": 1,
+        "y": 1,
+        "incy": 1,
+        "param": [-2, 1, 2, 3, 4]
+      }
+    ]
+  },
+  {
+    "label": "n = 0: no kernels",
+    "n": 0,
+    "kernels": 0,
+    "calls": [
+      { "kind": "sscal", "x": 0, "incx": 1, "alpha": 2 },
+      { "kind": "scopy", "x": 0, "incx": 1, "y": 1, "incy": 1 }
+    ]
+  }
+]
