@@ -9,7 +9,8 @@
  * | `gen-sitemap.mjs` | Writes `docs/sitemap.xml` and `robots.txt`; copies site-verification files into `docs/` | `npm run docs` |
  * | `copy-docs-assets.mjs` | Puts the benchmark results viewer, a plain-script build of `benchmarks/results-reader.mjs`, and the browser test page (`docs/browser-tests/`, embedded on the `tests/browser` page) into `docs/` | `npm run docs` |
  * | `roofline.mjs` | Prints each GPU's roofline from the local results, with checks for suspect rows | by hand |
- * | `docs-mcp.mjs` | Serves this checkout's `docs/api.json` and benchmark results over MCP | an MCP client |
+ * | `docs-mcp.mjs` | Serves this checkout's `docs/api.json` over MCP | an MCP client |
+ * | `mcp-api-json.mjs` | Writes `mcp/api.json`, the docs the `wgblas-mcp` package bundles: TypeDoc's JSON only, leaving `docs/` alone (a bare `npx typedoc` would empty it) | `mcp/package.json`'s `prepack` |
  *
  * `npm run docs` is `typedoc` → `gen-sitemap.mjs` → `build-browser.mjs` →
  * `copy-docs-assets.mjs`, in that order: TypeDoc wipes `docs/` on every build, so everything else that
@@ -32,7 +33,7 @@
  * | `dist/wgblas.browser.js` | The whole library as one IIFE that sets `window.wgblas`: every routine, every shader | A plain `<script>` tag (`wgblas/browser`); the docs' Run buttons on a page opened from disk (`file://`), where modules can't load |
  * | `dist/core.js` | Everything with state the modules share: `init` and its device registry, the util layer, the classes, the random generators, the shader registry | Every module below imports it, so a page has one copy: one device registry, one `GpuMatrix` class for `instanceof`, one set of pools for `cleanup()` |
  * | `dist/<routine>.js` (49) | An ES module per routine: its own code and only its own shaders, importing the rest from `./core.js` | The `web/<routine>.html` examples, the docs' Run buttons, an app's bundler (`wgblas/browser/<routine>`) |
- * | `dist/init.js`, `GpuVector.js`, `GpuMatrix.js`, `helpers.js` | One line each, re-exporting `init`/`cleanup`/`gpuName`, the two GPU classes, and the random generators and complex types from `./core.js` | The same |
+ * | `dist/init.js`, `GpuVector.js`, `GpuMatrix.js`, `GpuSparseMatrix.js`, `helpers.js` | One line each, re-exporting `init`/`cleanup`/`gpuName`, the three GPU classes, and the random generators and complex types from `./core.js` | The same |
  * | `docs/wgblas.browser.js`, `docs/dist/` | Copies of the above | `assets/docs/runner.js` |
  *
  * A routine's module carries its shaders whole, so routines that share

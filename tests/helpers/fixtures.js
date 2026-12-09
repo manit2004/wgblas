@@ -372,12 +372,58 @@ export async function runFixtures(
       const refResult = callRef(args);
       const metric = errorMetric(gpuResult, refResult, args);
       if (metric > maxObserved) maxObserved = metric;
-      return metric <= threshold;
+      // Thrown rather than returned false, so fast-check prints the message
+      // with the counterexample: a failure on a CI runner then says by how
+      // much and where, not only on which input.
+      if (!(metric <= threshold)) {
+        const message = `metric ${metric} > threshold ${threshold}; ${furthestApart(gpuResult, refResult)}`;
+        const err = new Error(message);
+        // fast-check reports the error's stack, which in Firefox and WebKit,
+        // unlike V8, doesn't start with the message: put it there.
+        if (!String(err.stack).includes(message))
+          err.stack = `Error: ${message}\n${err.stack}`;
+        throw err;
+      }
     }),
-    { numRuns, verbose: true },
+    // includeErrorInReport: the message in the report itself, not only as
+    // its cause, which the browser runner doesn't print.
+    { numRuns, verbose: true, includeErrorInReport: true },
   );
 
   t.diagnostic(
     `${routineName} max metric: ${maxObserved} / threshold ${threshold} (${numRuns} runs)`,
   );
+}
+
+// Where a failing result differs most from the reference: the scalar itself,
+// or, for each output array, the element with the largest absolute
+// difference (NaN against a number counts as the largest). A description
+// for runFixtures' failure message, not a metric.
+function furthestApart(gpu, ref) {
+  if (typeof gpu === "number" && typeof ref === "number")
+    return `GPU ${gpu}, reference ${ref}`;
+  const parts = [];
+  for (const key of Object.keys(ref ?? {})) {
+    const g = gpu?.[key];
+    const r = ref[key];
+    if (typeof g === "number" && typeof r === "number") {
+      if (!Object.is(g, r)) parts.push(`${key}: GPU ${g}, reference ${r}`);
+      continue;
+    }
+    if (!ArrayBuffer.isView(g) || !ArrayBuffer.isView(r)) continue;
+    let worst = -1;
+    let worstDiff = 0;
+    for (let i = 0; i < Math.min(g.length, r.length); i++) {
+      const d =
+        Number.isNaN(g[i]) !== Number.isNaN(r[i])
+          ? Infinity
+          : Math.abs(g[i] - r[i]) || 0;
+      if (d > worstDiff) [worst, worstDiff] = [i, d];
+    }
+    if (worst >= 0)
+      parts.push(`${key}[${worst}]: GPU ${g[worst]}, reference ${r[worst]}`);
+  }
+  return parts.length
+    ? `furthest apart: ${parts.join("; ")}`
+    : "no element differs";
 }

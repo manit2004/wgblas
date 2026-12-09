@@ -1,6 +1,7 @@
 export { init, cleanup, gpuName } from "./src/init.mjs";
 export { GpuVector } from "./src/classes/GpuVector.mjs";
 export { GpuMatrix } from "./src/classes/GpuMatrix.mjs";
+export { GpuSparseMatrix } from "./src/classes/GpuSparseMatrix.mjs";
 export { Complex32, Complex32Array } from "./src/classes/Complex32.mjs";
 export { Complex64, Complex64Array } from "./src/classes/Complex64.mjs";
 export {
@@ -40,6 +41,9 @@ export { dsyr } from "./src/dsyr/dsyr.mjs";
 export { ssyr2 } from "./src/ssyr2/ssyr2.mjs";
 export { dsyr2 } from "./src/dsyr2/dsyr2.mjs";
 export { dgemv } from "./src/dgemv/dgemv.mjs";
+export { scsrmv } from "./src/scsrmv/scsrmv.mjs";
+export { dcsrmv } from "./src/dcsrmv/dcsrmv.mjs";
+export { fuse, FusePlan } from "./src/fuse/fuse.mjs";
 export { dsymv } from "./src/dsymv/dsymv.mjs";
 export { dtrmv } from "./src/dtrmv/dtrmv.mjs";
 export { dtrsv } from "./src/dtrsv/dtrsv.mjs";

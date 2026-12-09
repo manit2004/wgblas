@@ -4,6 +4,7 @@ import {
   cleanup,
   GpuVector,
   GpuMatrix,
+  GpuSparseMatrix,
   Complex32,
   Complex32Array,
   Complex64,
@@ -39,6 +40,9 @@ import {
   ssyr2,
   dsyr2,
   dgemv,
+  scsrmv,
+  dcsrmv,
+  fuse,
   dsymv,
   dtrmv,
   dtrsv,
@@ -66,6 +70,7 @@ Object.assign(r.context, {
   device,
   GpuVector,
   GpuMatrix,
+  GpuSparseMatrix,
   Complex32,
   Complex32Array,
   Complex64,
@@ -103,6 +108,9 @@ Object.assign(r.context, {
   ssyr2,
   dsyr2,
   dgemv,
+  scsrmv,
+  dcsrmv,
+  fuse,
   dsymv,
   dtrmv,
   dtrsv,
@@ -161,6 +169,9 @@ r.defineCommand("help", {
   dsymv (device, uplo, n, alpha, A, lda, x, incx, beta, y, incy)      (A, x, y: Float64Array or GpuMatrix/GpuVector)
   dtrmv (device, uplo, trans, diag, n, A, lda, x, incx, y, incy)      (A, x, y: Float64Array or GpuMatrix/GpuVector)
   dtrsv (device, uplo, trans, diag, n, A, lda, x, incx)               (A, x: Float64Array or GpuMatrix/GpuVector)
+  scsrmv(device, trans, alpha, A, x, incx, beta, y, incy)            (A: GpuSparseMatrix of Float32Array values)
+  dcsrmv(device, trans, alpha, A, x, incx, beta, y, incy)            (A: GpuSparseMatrix of Float64Array values; x, y: Float64Array or GpuVector)
+  fuse(device).sscal(…).saxpy(…).run()  (sscal, saxpy, scopy, sswap, srot, srotm in one kernel; resolves to { values: Map(x → result), kernels })
   dgemm (device, transA, transB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc) (A, B, C: Float64Array or GpuMatrix)
   dgemmtr(device, uplo, transA, transB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc) (A, B, C: Float64Array or GpuMatrix)
   dsyrk (device, uplo, trans, n, k, alpha, A, lda, beta, C, ldc)              (A, C: Float64Array or GpuMatrix)
@@ -180,6 +191,7 @@ r.defineCommand("help", {
   GpuVector.from(Float64Array)   v.read()  v.destroy()  (for ddot, dasum, dscal, daxpy, dcopy, dswap, drot, drotm, dnrm2)
   GpuVector.from(Complex32Array) v.read()  v.destroy()  (for cscal)
   GpuMatrix.from(Float32Array, rows, cols[, lda])  mat.destroy()
+  GpuSparseMatrix.from(values, colIdx, rowPtr, rows, cols)  A.read()  A.destroy()  (CSR; values Float32Array or Float64Array)
 
   new Complex32(re, im)   new Complex32Array([re, im, ...])
   new Complex64(re, im)   new Complex64Array([re, im, ...])

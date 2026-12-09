@@ -1,6 +1,7 @@
 /** @module devdocs/utility-functions/device */
 import { GpuVector } from "../classes/GpuVector.mjs";
 import { GpuMatrix } from "../classes/GpuMatrix.mjs";
+import { GpuSparseMatrix } from "../classes/GpuSparseMatrix.mjs";
 
 /**
  * Throws if `device` is not a `GPUDevice`.
@@ -36,7 +37,11 @@ export function requireGpuDevice(device) {
  */
 export function requireSameDevice(device, routine, operands) {
   for (const [name, value] of Object.entries(operands)) {
-    if (!(value instanceof GpuVector) && !(value instanceof GpuMatrix))
+    if (
+      !(value instanceof GpuVector) &&
+      !(value instanceof GpuMatrix) &&
+      !(value instanceof GpuSparseMatrix)
+    )
       continue;
     if (value.device !== device) {
       throw new Error(

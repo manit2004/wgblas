@@ -1,6 +1,6 @@
 {
   "name": "wgblas",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "BLAS on WebGPU",
   "type": "module",
   "main": "index.mjs",
@@ -19,6 +19,10 @@
     "./classes/GpuMatrix": {
       "types": "./src/classes/GpuMatrix.d.mts",
       "import": "./src/classes/GpuMatrix.mjs"
+    },
+    "./classes/GpuSparseMatrix": {
+      "types": "./src/classes/GpuSparseMatrix.d.mts",
+      "import": "./src/classes/GpuSparseMatrix.mjs"
     },
     "./classes/Complex32": {
       "types": "./src/classes/Complex32.d.mts",
@@ -159,6 +163,18 @@
     "./dgemv": {
       "types": "./src/dgemv/dgemv.d.mts",
       "import": "./src/dgemv/dgemv.mjs"
+    },
+    "./scsrmv": {
+      "types": "./src/scsrmv/scsrmv.d.mts",
+      "import": "./src/scsrmv/scsrmv.mjs"
+    },
+    "./dcsrmv": {
+      "types": "./src/dcsrmv/dcsrmv.d.mts",
+      "import": "./src/dcsrmv/dcsrmv.mjs"
+    },
+    "./fuse": {
+      "types": "./src/fuse/fuse.d.mts",
+      "import": "./src/fuse/fuse.mjs"
     },
     "./dsymv": {
       "types": "./src/dsymv/dsymv.d.mts",

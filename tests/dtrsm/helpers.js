@@ -5,9 +5,11 @@
 // A even though both are correct), plug the computed X back into op(A)*X (or
 // X*op(A)) and check the residual against alpha*B_original:
 //   |op(A)*X - alpha*B| <= (aOrder+2) * eps * Σ|op(A)| * |X|
-// with eps = 2^-48, double-double's, and dtrmm's (aOrder+2) coefficient (see
-// tests/dtrmm/helpers.js): A and B each go through splitDoubleDouble before
-// upload. The residual itself is computed in f64, 2^5 times finer.
+// with eps = 2^-48, double-double's: aOrder for the solve's sums, 2 for A and
+// B each going through splitDoubleDouble before upload. (A residual against
+// alpha*B, computed here, so no term for a double-double alpha multiply, as
+// dtrmm's (aOrder+8) has.) The residual itself is computed in f64, 2^5 times
+// finer.
 const eps = 2 ** -48;
 
 function matElem(M, ld, layout, row, col) {
