@@ -1,9 +1,11 @@
 // Forward error factor for dtrmm — strmm's shape (see tests/strmm/helpers.js)
-// with dgemm's double-double coefficient (see tests/dsymm/helpers.js): A and
-// B each go through splitDoubleDouble before upload, so the dot-product term
-// gets (aOrder+2). The triangularize pass only copies values (and the unit
-// diagonal splits exactly as (1, 0)), so it adds no rounding of its own.
-//   (aOrder+2)*eps*|alpha|*Σ|op(A)[i,p]*B[p,j]|
+// with dgemm's double-double coefficient (see tests/dgemm/helpers.js, which
+// says where the 8 comes from): A, B and alpha each go through
+// splitDoubleDouble before upload, and each element pays two double-double
+// multiplies, so the dot-product term gets (aOrder+8). The triangularize pass
+// only copies values (and the unit diagonal splits exactly as (1, 0)), so it
+// adds no rounding of its own.
+//   (aOrder+8)*eps*|alpha|*Σ|op(A)[i,p]*B[p,j]|
 const eps = 2 ** -48;
 
 // B has no trans flag — always logically m×n, subject only to layout.
@@ -51,7 +53,7 @@ export function forwardFactor(gpu, ref, a) {
               Math.abs(triElem(A, lda, layout, uplo, transA, diag, p, j));
       }
 
-      const bound = eps * (aOrder + 2) * Math.abs(alpha) * dotBound;
+      const bound = eps * (aOrder + 8) * Math.abs(alpha) * dotBound;
       if (bound === 0) {
         if (err !== 0) maxFactor = Infinity;
       } else maxFactor = Math.max(maxFactor, err / bound);

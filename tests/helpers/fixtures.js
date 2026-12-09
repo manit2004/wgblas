@@ -375,10 +375,15 @@ export async function runFixtures(
       // Thrown rather than returned false, so fast-check prints the message
       // with the counterexample: a failure on a CI runner then says by how
       // much and where, not only on which input.
-      if (!(metric <= threshold))
-        throw new Error(
-          `metric ${metric} > threshold ${threshold}; ${furthestApart(gpuResult, refResult)}`,
-        );
+      if (!(metric <= threshold)) {
+        const message = `metric ${metric} > threshold ${threshold}; ${furthestApart(gpuResult, refResult)}`;
+        const err = new Error(message);
+        // fast-check reports the error's stack, which in Firefox and WebKit,
+        // unlike V8, doesn't start with the message: put it there.
+        if (!String(err.stack).includes(message))
+          err.stack = `Error: ${message}\n${err.stack}`;
+        throw err;
+      }
     }),
     // includeErrorInReport: the message in the report itself, not only as
     // its cause, which the browser runner doesn't print.

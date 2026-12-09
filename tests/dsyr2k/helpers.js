@@ -3,7 +3,9 @@
 //   pass 1: C := alpha*op(A)*op(B)^T + beta*C_in
 //   pass 2: C := alpha*op(B)*op(A)^T + 1.0*C_intermediate
 // Pass 2 re-reads and re-adds pass 1's already-rounded output, so:
-//   eps*((k+2)*|alpha|*dotBound1 + (k+1)*|alpha|*dotBound2 + 2*|beta|*|C_in|)
+//   eps*((k+8)*|alpha|*dotBound1 + (k+7)*|alpha|*dotBound2 + 2*|beta|*|C_in|)
+// with each alpha term's +6 over ssyr2k's from dgemm's (see
+// tests/dgemm/helpers.js): alpha's rounding and its second multiply.
 const eps = 2 ** -48;
 
 // op(M)[row,col] — accounts for trans and layout independently.
@@ -47,8 +49,8 @@ export function forwardFactor(gpu, ref, a) {
       // for the eps^2 cross-terms it drops.
       const bound =
         eps *
-        ((k + 3) * Math.abs(alpha) * dotBound1 +
-          (k + 2) * Math.abs(alpha) * dotBound2 +
+        ((k + 9) * Math.abs(alpha) * dotBound1 +
+          (k + 8) * Math.abs(alpha) * dotBound2 +
           3 * Math.abs(beta) * cIn);
       if (bound === 0) {
         if (err !== 0) maxFactor = Infinity;
